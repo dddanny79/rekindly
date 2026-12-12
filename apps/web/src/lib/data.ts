@@ -55,6 +55,7 @@ import {
   themeRecordSchema,
 } from '@app/shared';
 import { api, ApiError } from '@/lib/api';
+import { offerUndo } from '@/lib/undo';
 
 const V1 = '/api/v1';
 
@@ -144,14 +145,41 @@ const DATA_KEYS: QueryKey[] = [
   ['trash'],
 ];
 
+/** What a delete moved to the trash, so the app can offer to undo it. */
+export interface Trashed {
+  kind: TrashKind;
+  id: string;
+  /** Shown in the notice (“Jana Berger” moved to the trash). */
+  name?: string;
+  /** After restoring, e.g. open the restored person again. */
+  onUndo?: () => void;
+}
+
 export function useWrite<TInput, TResult>(
   fn: (input: TInput) => Promise<TResult>,
-  options: { invalidate?: QueryKey[]; onSuccess?: (result: TResult) => void } = {},
+  options: {
+    invalidate?: QueryKey[];
+    onSuccess?: (result: TResult) => void;
+    /** For deletes: what went to the trash; shows “Moved to trash · Undo”. */
+    trash?: (input: TInput) => Trashed | null;
+  } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async (result) => {
+    onSuccess: async (result, input) => {
+      const trashed = options.trash?.(input);
+      if (trashed) {
+        offerUndo({
+          name: trashed.name,
+          undo: async () => {
+            await trashApi.restore(trashed.kind, trashed.id);
+            // A restore can bring back anything (children, spaces); refetch it all.
+            await queryClient.invalidateQueries();
+            trashed.onUndo?.();
+          },
+        });
+      }
       if (result && typeof result === 'object' && 'contactPoints' in result) {
         const person = result as unknown as Person;
         queryClient.setQueryData(personQuery(person.id).queryKey, person);

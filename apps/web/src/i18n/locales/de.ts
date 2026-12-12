@@ -21,6 +21,11 @@ export const de: Translations = {
     no: 'Nein',
     breadcrumb: 'Pfad',
   },
+  undo: {
+    moved: 'In den Papierkorb verschoben.',
+    movedNamed: '„{{name}}“ in den Papierkorb verschoben.',
+    undo: 'Rückgängig',
+  },
   spaces: {
     label: 'Bereich',
     all: 'Alle',
@@ -50,6 +55,7 @@ export const de: Translations = {
       favorites: 'Favoriten',
       archived: 'Archiv',
       indirect: 'Indirekte',
+      reset: 'Alle zeigen',
     },
     sort: {
       label: 'Sortierung',
@@ -1074,8 +1080,6 @@ export const de: Translations = {
     deleteTitle: '„{{name}}“ löschen?',
     deleteHint:
       'Das Theme kommt für 30 Tage in den Papierkorb. Geräte, die es nutzen, wechseln zum Standard.',
-    deleted: '„{{name}}“ gelöscht.',
-    undo: 'Rückgängig',
     newTheme: 'Neues Theme',
     copyName: '{{name}} (Kopie)',
     import: {

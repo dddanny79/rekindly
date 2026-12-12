@@ -15,20 +15,16 @@ import { duplicatesQuery, organizationsQuery, peopleQuery, tagsQuery } from '@/l
 import { useVisibleColumns } from '@/lib/people-column-defs';
 import { columnIncludes } from '@/lib/people-columns';
 import { useSelectedSpace } from '@/lib/space-selection';
+import {
+  isFiltered,
+  type PeopleFilters,
+  type PeopleSort,
+  setPeopleFilters,
+  usePeopleFilters,
+} from '@/lib/people-filters';
 import { useSessionState } from '@/lib/session-state';
 import { useKeyShortcut } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-
-interface PeopleFilters {
-  q?: string;
-  tag?: string;
-  org?: string;
-  favorite?: boolean;
-  archived?: boolean;
-  /** Show indirect contacts instead of contacts. */
-  indirect?: boolean;
-  sort?: 'updated' | 'lastContact';
-}
 
 /** On the phone, the line under the name shows the first columns. */
 const PHONE_LINE_COLUMNS = 2;
@@ -36,16 +32,32 @@ const PHONE_LINE_COLUMNS = 2;
 export function PeoplePage(): ReactElement {
   const { t } = useTranslation();
   const { data: duplicates = [] } = useQuery(duplicatesQuery);
-  const [search, setFilters] = useSessionState<PeopleFilters>('people-filters', {});
+  // The name search lasts for this tab; filters and sort order are kept per device.
+  const [q, setQ] = useSessionState<string | undefined>('people-search', undefined);
+  const stored = usePeopleFilters();
   const { spaceId, spaces } = useSelectedSpace();
   const [creating, setCreating] = useState(false);
   const [choosingColumns, setChoosingColumns] = useState(false);
   const { visible: columns } = useVisibleColumns();
 
+  const tagsQ = useQuery(tagsQuery);
+  const orgsQ = useQuery(organizationsQuery({ spaceId }));
+  const tags = tagsQ.data ?? [];
+  const organizations = orgsQ.data ?? [];
+  // A kept tag or organization that is gone (or in another space) no longer filters.
+  const search: PeopleFilters = {
+    ...stored,
+    tag: tagsQ.isSuccess && !tags.some((tag) => tag.id === stored.tag) ? undefined : stored.tag,
+    org:
+      orgsQ.isSuccess && !organizations.some((org) => org.id === stored.org)
+        ? undefined
+        : stored.org,
+  };
+
   const people = useQuery(
     peopleQuery({
       spaceId,
-      q: search.q,
+      q,
       tagId: search.tag,
       organizationId: search.org,
       favorite: search.favorite ? 'true' : undefined,
@@ -55,11 +67,9 @@ export function PeoplePage(): ReactElement {
       include: columnIncludes(columns.map((column) => column.id)),
     }),
   );
-  const { data: tags = [] } = useQuery(tagsQuery);
-  const { data: organizations = [] } = useQuery(organizationsQuery({ spaceId }));
   const colorOf = (id: string) => spaces.find((s) => s.id === id)?.color ?? null;
 
-  const setSearch = (patch: Partial<PeopleFilters>) => setFilters({ ...search, ...patch });
+  const setSearch = (patch: Partial<PeopleFilters>) => setPeopleFilters({ ...search, ...patch });
 
   useKeyShortcut(
     'n',
@@ -98,8 +108,8 @@ export function PeoplePage(): ReactElement {
           type="search"
           aria-label={t('people.filter.name')}
           placeholder={t('people.filter.name')}
-          defaultValue={search.q}
-          onChange={(e) => setSearch({ q: e.target.value || undefined })}
+          defaultValue={q}
+          onChange={(e) => setQ(e.target.value || undefined)}
           className="col-span-2 md:w-60"
         />
         <Select
@@ -133,7 +143,7 @@ export function PeoplePage(): ReactElement {
           value={search.sort ?? 'name'}
           onChange={(e) =>
             setSearch({
-              sort: e.target.value === 'name' ? undefined : (e.target.value as 'updated'),
+              sort: e.target.value === 'name' ? undefined : (e.target.value as PeopleSort),
             })
           }
           className="col-span-2 md:w-44"
@@ -179,15 +189,17 @@ export function PeoplePage(): ReactElement {
       {people.isSuccess && list.length === 0 ? (
         <div className="mt-10 max-w-md">
           <p className="font-serif text-read">
-            {search.q ||
-            search.tag ||
-            search.org ||
-            search.favorite ||
-            search.archived ||
-            search.indirect
-              ? t('people.emptyFiltered')
-              : t('people.empty')}
+            {q || isFiltered(search) ? t('people.emptyFiltered') : t('people.empty')}
           </p>
+          {isFiltered(search) && (
+            <Button
+              variant="secondary"
+              className="mt-3"
+              onClick={() => setPeopleFilters({ sort: search.sort })}
+            >
+              {t('people.filter.reset')}
+            </Button>
+          )}
         </div>
       ) : (
         <>

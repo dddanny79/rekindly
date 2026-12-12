@@ -95,6 +95,13 @@ function OrganizationView({ organizationId }: { organizationId: string }) {
   );
   const remove = useWrite(() => organizationsApi.remove(organizationId), {
     onSuccess: () => void navigate({ to: '/organizations' }),
+    trash: () => ({
+      kind: 'organization',
+      id: organizationId,
+      name: org?.name,
+      onUndo: () =>
+        void navigate({ to: '/organizations/$organizationId', params: { organizationId } }),
+    }),
   });
 
   // Possible parents: same space, not this organization or anything below it.

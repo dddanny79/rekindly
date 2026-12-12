@@ -25,6 +25,7 @@ import {
   useDeviceAppearance,
 } from '@/lib/appearance';
 import { themesApi, themesQuery, useWrite } from '@/lib/data';
+import { offerUndo } from '@/lib/undo';
 import { errorMessage } from '@/lib/errors';
 import { resolveTheme, useThemePreference } from '@/lib/theme';
 import { cn } from '@/lib/utils';
@@ -110,7 +111,6 @@ export function AppearanceSettingsPage() {
   const mode = resolveTheme(useThemePreference());
   const fileInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
-  const [deleted, setDeleted] = useState<{ id: string; name: string } | null>(null);
 
   const create = useWrite(themesApi.create, { invalidate: [['themes']] });
   const remove = useWrite(themesApi.remove, { invalidate: [['themes']] });
@@ -186,7 +186,10 @@ export function AppearanceSettingsPage() {
 
   async function removeTheme(record: ThemeRecord) {
     await remove.mutateAsync(record.id);
-    setDeleted({ id: record.id, name: record.theme.name });
+    offerUndo({
+      name: record.theme.name,
+      undo: () => restore.mutateAsync(record.id).then(() => undefined),
+    });
   }
 
   return (
@@ -269,21 +272,6 @@ export function AppearanceSettingsPage() {
             />
           ))}
         </div>
-
-        {deleted && (
-          <p role="status" className="mt-3 flex flex-wrap items-center gap-2 text-meta">
-            {t('appearance.deleted', { name: deleted.name })}
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={() => {
-                void restore.mutateAsync(deleted.id).then(() => setDeleted(null));
-              }}
-            >
-              {t('appearance.undo')}
-            </Button>
-          </p>
-        )}
 
         <div className="mt-4 flex flex-wrap gap-2">
           <Button

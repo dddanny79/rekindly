@@ -209,7 +209,9 @@ export function AffiliationsSection({
       peopleApi.updateItem(personId, 'affiliations', id, input),
     { onSuccess: () => setEditing(null) },
   );
-  const remove = useWrite((id: string) => peopleApi.removeItem(personId, 'affiliations', id));
+  const remove = useWrite((id: string) => peopleApi.removeItem(personId, 'affiliations', id), {
+    trash: (id) => ({ kind: 'affiliation', id }),
+  });
 
   const period = (a: Affiliation) => {
     if (!a.startedOn && !a.endedOn) return null;

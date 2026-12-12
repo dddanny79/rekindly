@@ -15,6 +15,7 @@ import {
   relationshipTypesQuery,
   spacesQuery,
   tagsQuery,
+  type Trashed,
   useWrite,
 } from '@/lib/data';
 import { errorMessage } from '@/lib/errors';
@@ -29,8 +30,12 @@ const ALL_DATA = [
   ['organizations'],
 ];
 
-function useCatalogWrite<T>(fn: (input: T) => Promise<unknown>, onSuccess?: () => void) {
-  return useWrite(fn, { invalidate: ALL_DATA, onSuccess });
+function useCatalogWrite<T>(
+  fn: (input: T) => Promise<unknown>,
+  onSuccess?: () => void,
+  trash?: (input: T) => Trashed,
+) {
+  return useWrite(fn, { invalidate: ALL_DATA, onSuccess, trash });
 }
 
 function Row({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
@@ -56,7 +61,11 @@ export function SpacesSettingsPage() {
     ({ id, ...input }: { id: string; name?: string; color?: SpaceColor; aiAllowed?: boolean }) =>
       catalogApi.update('spaces', id, input),
   );
-  const remove = useCatalogWrite((id: string) => catalogApi.remove('spaces', id));
+  const remove = useCatalogWrite(
+    (id: string) => catalogApi.remove('spaces', id),
+    undefined,
+    (id) => ({ kind: 'space', id }),
+  );
 
   return (
     <SettingsSection title={t('settings.tabs.spaces')} lead={t('settings.spaces.lead')}>
@@ -154,7 +163,11 @@ export function TagsSettingsPage() {
   const rename = useCatalogWrite(({ id, name }: { id: string; name: string }) =>
     catalogApi.update('tags', id, { name }),
   );
-  const remove = useCatalogWrite((id: string) => catalogApi.remove('tags', id));
+  const remove = useCatalogWrite(
+    (id: string) => catalogApi.remove('tags', id),
+    undefined,
+    (id) => ({ kind: 'tag', id }),
+  );
 
   return (
     <SettingsSection title={t('settings.tabs.tags')} lead={t('settings.tags.lead')}>
@@ -231,7 +244,11 @@ export function RelationshipTypesSettingsPage() {
     ({ id, ...input }: { id: string; name?: string; reverseName?: string }) =>
       catalogApi.update('relationship-types', id, input),
   );
-  const remove = useCatalogWrite((id: string) => catalogApi.remove('relationship-types', id));
+  const remove = useCatalogWrite(
+    (id: string) => catalogApi.remove('relationship-types', id),
+    undefined,
+    (id) => ({ kind: 'relationshipType', id }),
+  );
 
   return (
     <SettingsSection
@@ -363,7 +380,11 @@ export function FieldsSettingsPage() {
     ({ id, ...input }: { id: string; label?: string; options?: string[] }) =>
       catalogApi.update('field-definitions', id, input),
   );
-  const remove = useCatalogWrite((id: string) => catalogApi.remove('field-definitions', id));
+  const remove = useCatalogWrite(
+    (id: string) => catalogApi.remove('field-definitions', id),
+    undefined,
+    (id) => ({ kind: 'fieldDefinition', id }),
+  );
 
   return (
     <SettingsSection title={t('settings.tabs.fields')} lead={t('settings.fields.lead')}>

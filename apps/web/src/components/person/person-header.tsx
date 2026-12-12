@@ -114,6 +114,12 @@ export function PersonHeader({ person, space }: { person: Person; space: Space |
   );
   const remove = useWrite(() => peopleApi.remove(person.id), {
     onSuccess: () => void navigate({ to: '/people' }),
+    trash: () => ({
+      kind: 'person',
+      id: person.id,
+      name: person.displayName || undefined,
+      onUndo: () => void navigate({ to: '/people/$personId', params: { personId: person.id } }),
+    }),
   });
 
   const phone =

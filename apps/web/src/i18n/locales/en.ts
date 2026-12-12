@@ -19,6 +19,11 @@ export const en = {
     no: 'No',
     breadcrumb: 'Breadcrumb',
   },
+  undo: {
+    moved: 'Moved to the trash.',
+    movedNamed: '“{{name}}” moved to the trash.',
+    undo: 'Undo',
+  },
   spaces: {
     label: 'Space',
     all: 'All',
@@ -48,6 +53,7 @@ export const en = {
       favorites: 'Favourites',
       archived: 'Archive',
       indirect: 'Indirect',
+      reset: 'Show everyone',
     },
     sort: {
       label: 'Sort',
@@ -1064,8 +1070,6 @@ export const en = {
     deleteNamed: 'Delete {{name}}',
     deleteTitle: 'Delete “{{name}}”?',
     deleteHint: 'The theme goes to the trash for 30 days. Devices using it switch to the default.',
-    deleted: '“{{name}}” deleted.',
-    undo: 'Undo',
     newTheme: 'New theme',
     copyName: '{{name}} (copy)',
     import: {
