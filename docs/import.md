@@ -43,7 +43,7 @@ A short one-line note becomes “who is this”; a longer one a note in the time
 Every import is listed under **Previous imports** and can be undone as a whole:
 people and organizations it created go to the trash (restorable for 30 days),
 details it added to existing people are removed again. A field it filled in is only
-cleared if nobody changed it since.
+cleared if nobody changed it since; a photo it added goes to the trash.
 
 ## Monica
 
@@ -119,7 +119,9 @@ used.
   Contact details, addresses, organizations, facts, follow-ups, the timeline,
   relationships, tags and custom fields of both are combined; exact duplicates are
   dropped. The other person goes to the trash; a hidden sync note on the kept
-  person records the merge.
+  person records the merge. If the kept person takes over the other one's photo,
+  their own photo goes to the trash; purging the other person later never removes
+  the photo the kept person uses.
 - The same is available on every person page: **… → Merge with another person …**.
 
 ## API

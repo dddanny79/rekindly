@@ -28,7 +28,7 @@ server: no telemetry, no external calls except the services you configure.
 - **People and organizations** — names, contact details, addresses with map and
   directions links, photo, birthday, how you met, tags, custom fields; organizations
   with departments and sites. Names as “First Last” or “Last, First”, and a people
-  list with the columns you choose.
+  list that keeps the columns, sort order and filters you choose.
 - **Briefing** — questions for next time, open follow-ups, pinned facts, the last
   conversation, birthday and other days coming up, and your keep-in-touch rhythm at
   a glance.
@@ -136,7 +136,9 @@ in development: `pnpm --filter @app/server cli <command>`):
 | `backup [file]`  | Consistent copy of the database while the app runs                |
 
 Deleted data goes to the trash and stays restorable for 30 days; the server purges
-older items at start and then once a day.
+older items at start and then once a day. Right after a delete, the app offers to
+undo it for a few seconds (also `⌘Z` / `Ctrl+Z`). A replaced or removed photo goes
+to the trash too, and can be put back.
 
 ## Contributing
 
