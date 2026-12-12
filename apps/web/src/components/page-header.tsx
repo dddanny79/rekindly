@@ -1,14 +1,18 @@
 import type { ReactNode } from 'react';
+import { useDocumentTitle } from '@/lib/document-title';
 
 interface PageHeaderProps {
   kicker?: ReactNode;
   title: ReactNode;
   lead?: ReactNode;
   actions?: ReactNode;
+  /** Browser tab title; a plain-text `title` is used when it is not given. */
+  documentTitle?: string;
 }
 
 /** Page header from the design: kicker, serif title, italic lead, double rule. */
-export function PageHeader({ kicker, title, lead, actions }: PageHeaderProps) {
+export function PageHeader({ kicker, title, lead, actions, documentTitle }: PageHeaderProps) {
+  useDocumentTitle(documentTitle ?? (typeof title === 'string' ? title : undefined));
   return (
     <header className="rule-double flex flex-wrap items-end gap-x-8 gap-y-4 pb-3 md:pb-4.5">
       <div className="min-w-0 flex-[1_1_420px]">

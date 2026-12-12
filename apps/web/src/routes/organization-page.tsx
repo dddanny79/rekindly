@@ -31,6 +31,7 @@ import { formatPartialDate } from '@/lib/dates';
 import { ORGANIZATION_KINDS, webDisplay, webHref } from '@/lib/format';
 import { errorMessage } from '@/lib/errors';
 import { spaceColor, spaceName } from '@/lib/labels';
+import { useDocumentTitle } from '@/lib/document-title';
 import { useSelectedSpace } from '@/lib/space-selection';
 import { NotFoundPage } from '@/routes/not-found-page';
 
@@ -84,6 +85,7 @@ function OrganizationView({ organizationId }: { organizationId: string }) {
   const { spaces } = useSelectedSpace();
   const query = useQuery(organizationQuery(organizationId));
   const org = query.data;
+  useDocumentTitle(org?.name);
   const { data: siblings = [] } = useQuery({
     ...organizationsQuery({ spaceId: org?.spaceId }),
     enabled: !!org,

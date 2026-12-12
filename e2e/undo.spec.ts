@@ -32,6 +32,7 @@ test('a deleted person comes back with “Undo” and opens again', async ({ pag
 
   await expect(page).toHaveURL(`/people/${rita.id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Rita Rückgabe' })).toBeVisible();
+  await expect(page).toHaveTitle('Rita Rückgabe · Rekindly');
   await expect(notice).toHaveCount(0);
   await page.goto('/trash');
   await expect(page.getByText('Rita Rückgabe')).toHaveCount(0);
