@@ -461,6 +461,22 @@ describe('CardDAV', () => {
       t.request(`/api/v1/entries?personId=${jana.id}`),
     );
     expect(entries.filter((e) => e.bodyMd.includes('Foto geändert'))).toHaveLength(1);
+
+    // Another photo from the phone: the one before waits in the trash (0.3.6).
+    const blue = (
+      await sharp({ create: { width: 40, height: 40, channels: 3, background: '#33a' } })
+        .jpeg()
+        .toBuffer()
+    ).toString('base64');
+    const current = await dav('GET', url);
+    const put3 = await dav('PUT', url, withPhoto.replace(jpeg, blue), {
+      'if-match': current.headers.get('etag')!,
+    });
+    expect(put3.status).toBe(204);
+    const replaced = await t.json<Person>(t.request(`/api/v1/people/${jana.id}`));
+    expect(replaced.photoUrl).not.toBe(photo1);
+    const { items } = await t.json<{ items: TrashItem[] }>(t.request('/api/v1/trash'));
+    expect(items).toMatchObject([{ kind: 'photo', photoUrl: photo1, owner: { id: jana.id } }]);
   });
 
   it('creates contacts from the phone under their own name and UID', async () => {

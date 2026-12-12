@@ -38,7 +38,7 @@ import { addReminder } from '../reminders/service';
 import { addPersonDate, deletePersonDate, updatePersonDate } from '../person-dates/service';
 import { recordView } from '../today/service';
 import type { AppEnv, Deps } from '../env';
-import { MAX_UPLOAD_BYTES, removeFile, storePhoto } from '../files/service';
+import { MAX_UPLOAD_BYTES, trashPhoto, storePhoto } from '../files/service';
 import { DomainError } from '../lib/errors';
 import { validate } from '../lib/validate';
 import { addAddress, deleteAddress, updateAddress } from './addresses';
@@ -107,14 +107,14 @@ export function peopleRoutes({ db, config }: Deps) {
             Buffer.from(await file.arrayBuffer()),
           );
           const previous = setPhoto(db, id, stored.id);
-          if (previous.photoFileId) await removeFile(db, config.dataDir, previous.photoFileId);
+          if (previous.photoFileId) trashPhoto(db, previous.photoFileId, id);
           return c.json(getPerson(db, id));
         },
       )
       .delete('/:id/photo', async (c) => {
         const id = c.req.param('id');
         const previous = setPhoto(db, id, null);
-        if (previous.photoFileId) await removeFile(db, config.dataDir, previous.photoFileId);
+        if (previous.photoFileId) trashPhoto(db, previous.photoFileId, id);
         return c.json(getPerson(db, id));
       })
 

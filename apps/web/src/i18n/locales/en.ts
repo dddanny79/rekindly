@@ -1000,6 +1000,7 @@ export const en = {
     purgeAt: 'removed on {{date}}',
     of: 'at <0>{{name}}</0>',
     untitled: 'Untitled',
+    photo: 'Photo',
     count_one: '{{count}} item',
     count_other: '{{count}} items',
     kinds: {
@@ -1011,6 +1012,7 @@ export const en = {
       question: 'Question',
       personDate: 'Special day',
       contactPoint: 'Contact',
+      photo: 'Photo',
       address: 'Address',
       affiliation: 'Organization link',
       relationship: 'Relationship',

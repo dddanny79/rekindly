@@ -38,6 +38,12 @@ export const files = sqliteTable('files', {
   size: integer('size').notNull(),
   sha256: text('sha256').notNull(),
   createdAt: timestamps.createdAt,
+  /**
+   * Set when the photo was replaced or removed: it waits in the trash with the
+   * person it belonged to (`personId`) and can be put back.
+   */
+  personId: text('person_id'),
+  deletedAt: deletedAt(),
 });
 
 export const people = sqliteTable(

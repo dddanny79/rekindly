@@ -15,6 +15,7 @@ import {
   entries,
   entryPeople,
   facts,
+  files,
   questions,
   personDates,
   fieldDefinitions,
@@ -27,7 +28,8 @@ import {
   spaces,
   tags,
 } from '../db/schema';
-import { removeFile } from '../files/service';
+import { fileUrl, purgeFile, trashPhoto } from '../files/service';
+import { nowIso } from '../lib/sql';
 import { DomainError, notFound } from '../lib/errors';
 import { log } from '../lib/log';
 import { touchPerson } from '../people/refs';
@@ -79,6 +81,7 @@ const item = (
   entry: null,
   owner: null,
   spaceId: null,
+  photoUrl: null,
   ...fields,
   deletedAt: row.deletedAt!,
   purgeAt: purgeAt(row.deletedAt!),
@@ -191,7 +194,14 @@ const KINDS: Record<TrashKind, Kind> = {
       db.delete(fieldValues).where(eq(fieldValues.targetId, row.id)).run();
       db.delete(people).where(eq(people.id, row.id)).run();
       removeOrphanEntries(db);
-      return row.photoFileId ? [row.photoFileId as string] : [];
+      // The photo and earlier photos in the trash go along (unless someone else uses one).
+      const earlier = db
+        .select({ id: files.id })
+        .from(files)
+        .where(and(eq(files.personId, row.id), trashed(files)))
+        .all()
+        .map((f) => f.id);
+      return [...(row.photoFileId ? [row.photoFileId as string] : []), ...earlier];
     },
   },
 
@@ -301,6 +311,42 @@ const KINDS: Record<TrashKind, Kind> = {
       detail: c.label,
     }),
   ),
+
+  photo: {
+    table: files,
+    list: (db, o) =>
+      db
+        .select()
+        .from(files)
+        .where(trashed(files))
+        .all()
+        .flatMap((f) => {
+          const owner = o.livePerson(f.personId);
+          if (!owner) return [];
+          return [
+            item('photo', f, {
+              label: named(null, 'trash.photo'),
+              owner,
+              spaceId: o.person.get(owner.id)!.spaceId,
+              photoUrl: fileUrl(f.id),
+            }),
+          ];
+        }),
+    beforeRestore: (db, row, o) => {
+      const personId = row.personId as string | null;
+      if (!o.livePerson(personId)) throw ownerInTrash();
+      // Put back as the photo; the one the person has now takes its place in the trash.
+      const current = o.person.get(personId!)!.photoFileId;
+      db.update(people)
+        .set({ photoFileId: row.id, updatedAt: nowIso() })
+        .where(eq(people.id, personId!))
+        .run();
+      if (current && current !== row.id) trashPhoto(db, current, personId!);
+    },
+    afterChange: touchOwner,
+    // Removed after the transaction, and only if no person uses it any more.
+    purge: (_db, row) => [row.id],
+  },
 
   address: {
     table: addresses,
@@ -496,7 +542,7 @@ export function restoreItem(db: Db, kind: TrashKind, id: string) {
 }
 
 async function removeFiles(db: Db, dataDir: string, fileIds: string[]) {
-  for (const id of fileIds) await removeFile(db, dataDir, id);
+  for (const id of new Set(fileIds)) await purgeFile(db, dataDir, id);
 }
 
 /** Deletes one trashed item for good. */

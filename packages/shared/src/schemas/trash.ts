@@ -14,6 +14,7 @@ export const TRASH_KINDS = [
   'question',
   'personDate',
   'contactPoint',
+  'photo',
   'address',
   'affiliation',
   'relationship',
@@ -39,6 +40,8 @@ export const trashItemSchema = z.object({
     .object({ type: z.enum(['person', 'organization']), id: idSchema, name: z.string() })
     .nullable(),
   spaceId: idSchema.nullable(),
+  /** For a photo: where to show it. */
+  photoUrl: z.string().nullable(),
   deletedAt: isoDateTimeSchema,
   /** When it will be purged automatically. */
   purgeAt: isoDateTimeSchema,

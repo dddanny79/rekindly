@@ -109,8 +109,16 @@ export function PersonHeader({ person, space }: { person: Person; space: Space |
   const fileInput = useRef<HTMLInputElement>(null);
 
   const update = useWrite((patch: Record<string, unknown>) => peopleApi.update(person.id, patch));
-  const photo = useWrite((file: File | null) =>
-    file ? peopleApi.uploadPhoto(person.id, file) : peopleApi.removePhoto(person.id),
+  const photo = useWrite(
+    (file: File | null) =>
+      file ? peopleApi.uploadPhoto(person.id, file) : peopleApi.removePhoto(person.id),
+    {
+      // A removed photo waits in the trash (a replaced one too, without a notice).
+      trash: (file) => {
+        const id = person.photoUrl?.split('/').pop();
+        return !file && id ? { kind: 'photo', id } : null;
+      },
+    },
   );
   const remove = useWrite(() => peopleApi.remove(person.id), {
     onSuccess: () => void navigate({ to: '/people' }),

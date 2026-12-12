@@ -70,6 +70,14 @@ function TrashRow({ item }: { item: TrashItem }) {
 
   return (
     <li className="flex flex-col gap-2 border-b py-2.5 md:flex-row md:items-start md:gap-6">
+      {item.photoUrl && (
+        <img
+          src={item.photoUrl}
+          alt=""
+          className="size-16 shrink-0 rounded-sm border object-cover"
+          loading="lazy"
+        />
+      )}
       <div className="min-w-0 flex-1">
         <div className="kicker text-muted-foreground">{t(`trash.kinds.${item.kind}`)}</div>
         <div className="font-semibold break-words">{text.label}</div>

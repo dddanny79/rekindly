@@ -1009,6 +1009,7 @@ export const de: Translations = {
     purgeAt: 'wird am {{date}} entfernt',
     of: 'bei <0>{{name}}</0>',
     untitled: 'Ohne Titel',
+    photo: 'Foto',
     count_one: '{{count}} Eintrag',
     count_other: '{{count}} Einträge',
     kinds: {
@@ -1020,6 +1021,7 @@ export const de: Translations = {
       question: 'Frage',
       personDate: 'Besonderer Tag',
       contactPoint: 'Kontaktweg',
+      photo: 'Foto',
       address: 'Adresse',
       affiliation: 'Zugehörigkeit',
       relationship: 'Beziehung',

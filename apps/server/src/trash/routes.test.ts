@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Entry, Organization, Person, SearchResponse, TrashItem } from '@app/shared';
-import { entries, people, relationshipTypes } from '../db/schema';
+import { entries, files, people, relationshipTypes } from '../db/schema';
 import { createSignedInApp } from '../test/helpers';
 import { purgeExpired } from './service';
 
@@ -238,5 +238,118 @@ describe('trash', () => {
     expect((await t.request('/api/v1/trash/gossip/x/restore', { method: 'POST' })).status).toBe(
       400,
     );
+  });
+});
+
+describe('photos in the trash (0.3.6)', () => {
+  async function upload(personId: string, color: string) {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: color } })
+      .png()
+      .toBuffer();
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'p.png');
+    return t.json<Person>(t.request(`/api/v1/people/${personId}/photo`, { method: 'PUT', body }));
+  }
+  const fileId = (p: Person) => p.photoUrl!.split('/').pop()!;
+  const onDisk = () => readdirSync(join(t.dataDir, 'files')).length;
+  const current = (id: string) => t.json<Person>(t.request(`/api/v1/people/${id}`));
+
+  it('a replaced photo waits in the trash and can be put back', async () => {
+    const p = await person('Fiona');
+    const first = fileId(await upload(p.id, '#888'));
+    const second = fileId(await upload(p.id, '#123'));
+    expect(onDisk()).toBe(2);
+
+    const [item] = await trash();
+    expect(item).toMatchObject({
+      kind: 'photo',
+      id: first,
+      label: { name: null, nameKey: 'trash.photo' },
+      owner: { type: 'person', id: p.id, name: 'Fiona Papierkorb' },
+      spaceId: t.businessSpace,
+      photoUrl: `/api/v1/files/${first}`,
+    });
+    expect((await t.request(item!.photoUrl!)).status).toBe(200);
+
+    // Putting it back swaps: the photo the person has now goes to the trash.
+    await restore('photo', first);
+    expect(fileId(await current(p.id))).toBe(first);
+    expect((await trash()).map((i) => [i.kind, i.id])).toEqual([['photo', second]]);
+  });
+
+  it('a removed photo comes back; purging it removes the file', async () => {
+    const p = await person('Paula');
+    const id = fileId(await upload(p.id, '#888'));
+    await del(`/people/${p.id}/photo`, 200);
+    expect((await current(p.id)).photoUrl).toBeNull();
+    await restore('photo', id);
+    expect(fileId(await current(p.id))).toBe(id);
+
+    await del(`/people/${p.id}/photo`, 200);
+    await del(`/trash/photo/${id}`);
+    expect(onDisk()).toBe(0);
+    expect(await trash()).toEqual([]);
+  });
+
+  it('earlier photos are hidden with a trashed person and purged along with them', async () => {
+    const p = await person('Helga');
+    await upload(p.id, '#888');
+    await upload(p.id, '#123');
+    await del(`/people/${p.id}`);
+    expect((await trash()).map((i) => i.kind)).toEqual(['person']);
+    await restore(
+      'photo',
+      (await t.db.select().from(files).all()).find((f) => f.deletedAt)!.id,
+      409,
+    );
+
+    await del(`/trash/person/${p.id}`);
+    expect(onDisk()).toBe(0);
+    expect(t.db.select().from(files).all()).toEqual([]);
+  });
+
+  it('merging keeps the photo the kept person takes over; their old one goes to the trash', async () => {
+    const keep = await person('Jana', 'Berger');
+    const other = await person('Jana', 'Berger-Doppelt');
+    const old = fileId(await upload(keep.id, '#888'));
+    const taken = fileId(await upload(other.id, '#123'));
+
+    await post('/duplicates/merge', { keepId: keep.id, mergeId: other.id, take: ['photo'] }, 200);
+    expect(fileId(await current(keep.id))).toBe(taken);
+    const items = await trash();
+    expect(items.find((i) => i.kind === 'photo')).toMatchObject({
+      id: old,
+      owner: { id: keep.id },
+    });
+
+    // Emptying the trash removes the merged person and the replaced photo, never the kept one.
+    await del('/trash', 200);
+    expect(onDisk()).toBe(1);
+    expect((await t.request(`/api/v1/files/${taken}`)).status).toBe(200);
+  });
+
+  it('purging a person never removes a photo someone else still uses', async () => {
+    // Merges before 0.3.6 left the merged person pointing to the kept person's photo.
+    const keep = await person('Karl');
+    const other = await person('Karl', 'Kopie');
+    const shared = fileId(await upload(keep.id, '#888'));
+    t.db.update(people).set({ photoFileId: shared }).where(eq(people.id, other.id)).run();
+    await del(`/people/${other.id}`);
+    await del(`/trash/person/${other.id}`);
+    expect(onDisk()).toBe(1);
+    expect((await t.request(`/api/v1/files/${shared}`)).status).toBe(200);
+  });
+
+  it('removed photos are purged after 30 days like everything else', async () => {
+    const p = await person('Olga');
+    const id = fileId(await upload(p.id, '#888'));
+    await del(`/people/${p.id}/photo`, 200);
+    t.db
+      .update(files)
+      .set({ deletedAt: new Date(Date.now() - 31 * 86_400_000).toISOString() })
+      .where(eq(files.id, id))
+      .run();
+    expect(await purgeExpired(t.db, t.dataDir)).toEqual({ purged: 1, kept: 0 });
+    expect(onDisk()).toBe(0);
   });
 });
