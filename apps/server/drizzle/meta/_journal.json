@@ -155,6 +155,13 @@
       "when": 1795448081808,
       "tag": "0021_dav_space_history",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797119125800,
+      "tag": "0022_files_trash",
+      "breakpoints": true
     }
   ]
 }

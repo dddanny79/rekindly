@@ -129,7 +129,9 @@ export function AddressesSection({
       onSuccess: () => setEditing(null),
     },
   );
-  const remove = useWrite(api.remove);
+  const remove = useWrite(api.remove, {
+    trash: (id) => ({ kind: 'address', id }),
+  });
 
   return (
     <SideSection

@@ -18,6 +18,7 @@ import { TimelineComposer } from '@/components/timeline/composer';
 import { Timeline } from '@/components/timeline/timeline';
 import { useActiveAppearance, useMediaQuery } from '@/lib/appearance';
 import { peopleApi, personQuery, recordPersonView } from '@/lib/data';
+import { useDocumentTitle } from '@/lib/document-title';
 import { useSelectedSpace } from '@/lib/space-selection';
 import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/routes/not-found-page';
@@ -37,6 +38,7 @@ function PersonView({ personId, compose }: { personId: string; compose?: 'call' 
   const queryClient = useQueryClient();
   const query = useQuery(personQuery(personId));
   const { layout } = useActiveAppearance();
+  useDocumentTitle(query.data ? query.data.displayName || t('people.unnamed') : null);
   // Two columns from the lg breakpoint on; below it every layout is one column.
   const wide = useMediaQuery('(min-width: 1024px)');
 

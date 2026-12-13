@@ -28,7 +28,7 @@ import {
 import { findTagByName } from '../catalog/tags';
 import { addressKey, dateKey, ensureOrganizationPath } from '../dav/inbound';
 import { createEntry } from '../entries/service';
-import { removeFile, storePhoto } from '../files/service';
+import { removeFile, storePhoto, trashPhoto } from '../files/service';
 import { DomainError, notFound } from '../lib/errors';
 import { notDeleted, nowIso } from '../lib/sql';
 import { touchPerson } from '../people/refs';
@@ -717,6 +717,9 @@ export function undoImport(db: Db, id: string): ContactImport {
         }
         if (Object.keys(reset).length)
           db.update(people).set(reset).where(eq(people.id, item.rowId)).run();
+        // A photo the import added goes to the trash, like any removed photo.
+        if ('photoFileId' in reset && current.photoFileId)
+          trashPhoto(db, current.photoFileId, item.rowId, now);
         touched.add(item.rowId);
       } else if (item.tableName === 'person_tags') {
         const [personId, tagId] = item.rowId.split(':') as [string, string];

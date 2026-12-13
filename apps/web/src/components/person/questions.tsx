@@ -43,6 +43,7 @@ function QuestionRow({ personId, question }: { personId: string; question: Quest
   });
   const remove = useWrite(() => questionsApi.remove(personId, question.id), {
     invalidate: QUESTION_KEYS,
+    trash: () => ({ kind: 'question', id: question.id, name: question.text }),
   });
   // An answer becomes a note in the timeline, so refresh timelines too.
   const asked = useWrite(

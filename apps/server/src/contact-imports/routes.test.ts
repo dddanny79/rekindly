@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   ContactImport,
@@ -149,6 +150,32 @@ describe('contact import', () => {
 
     const again = await t.request(`/api/v1/contact-imports/${result.id}/undo`, { method: 'POST' });
     expect(again.status).toBe(409);
+  });
+
+  it('undo puts a photo the import added into the trash (0.3.6)', async () => {
+    const t = await app();
+    const jana = await withJana(t);
+    const jpeg = (
+      await sharp({ create: { width: 20, height: 20, channels: 3, background: '#3a3' } })
+        .jpeg()
+        .toBuffer()
+    ).toString('base64');
+    const vcf = card([
+      'N:Müller;Jana;;;',
+      'EMAIL:jana@example.com',
+      `PHOTO;ENCODING=b;TYPE=JPEG:${jpeg}`,
+    ]);
+    const result = await t.json<ContactImport>(
+      upload(t, '', vcf, 'photo.vcf', { spaceId: t.privateSpace, actions: { '0': 'merge' } }),
+      201,
+    );
+    const photoUrl = (await t.json<Person>(t.request(`/api/v1/people/${jana.id}`))).photoUrl;
+    expect(photoUrl).not.toBeNull();
+
+    await t.json(t.request(`/api/v1/contact-imports/${result.id}/undo`, { method: 'POST' }));
+    expect((await t.json<Person>(t.request(`/api/v1/people/${jana.id}`))).photoUrl).toBeNull();
+    const trash = await t.json<z.infer<typeof trashListResponseSchema>>(t.request('/api/v1/trash'));
+    expect(trash.items).toMatchObject([{ kind: 'photo', photoUrl, owner: { id: jana.id } }]);
   });
 
   it('undo keeps a field the user changed after the import', async () => {

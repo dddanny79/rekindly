@@ -132,6 +132,11 @@ describe('migrations on a filled database', () => {
     expect(sqlite.prepare(`select space_history from dav_cards`).get()).toEqual({
       space_history: '["sp1"]',
     });
+    // 0.3.6: existing photos are not in the trash.
+    expect(sqlite.prepare(`select person_id, deleted_at from files`).get()).toEqual({
+      person_id: null,
+      deleted_at: null,
+    });
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
     expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
     sqlite.close();

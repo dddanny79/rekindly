@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { UndoNotice } from '@/components/undo-notice';
 import { CommandPalette } from '@/components/command-palette';
 import { LanguageToggle } from '@/components/language-controls';
 import { Logo } from '@/components/logo';
@@ -162,6 +163,7 @@ export function AppShell() {
       </div>
       <MobileTabBar />
       <CommandPalette />
+      <UndoNotice />
     </div>
   );
 }

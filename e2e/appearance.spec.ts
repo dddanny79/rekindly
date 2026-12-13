@@ -72,7 +72,7 @@ test('themes and layouts: choose, build your own, export and import', async ({ p
 
   await page.getByRole('button', { name: 'Delete Tapete' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(page.getByRole('status')).toContainText('“Tapete” deleted.');
+  await expect(page.getByText('“Tapete” moved to the trash.')).toBeVisible();
   await expect(page.getByRole('radio', { name: /^Tapete/ })).toHaveCount(0);
 
   await page.getByTestId('theme-import').setInputFiles(file);

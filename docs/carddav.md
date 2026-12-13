@@ -59,7 +59,8 @@ the business space.
   you dismiss the notice. Restoring a person in the app puts it back in the address
   book.
 - An organization removed on the phone is kept in the app (the timeline says so);
-  a missing photo does not delete the photo in the app.
+  a missing photo does not delete the photo in the app. A new photo from the phone
+  replaces the one in the app; the earlier one goes to the trash.
 - Conflicts: changes are only accepted for the latest version (`If-Match`); a
   device with an outdated copy fetches the current one first.
 

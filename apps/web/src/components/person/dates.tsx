@@ -28,6 +28,7 @@ function DateRow({ personId, day }: { personId: string; day: PersonDate }) {
   });
   const remove = useWrite(() => personDatesApi.remove(personId, day.id), {
     invalidate: DATE_KEYS,
+    trash: () => ({ kind: 'personDate', id: day.id }),
   });
   const remind = useWrite(
     (on: boolean) => personDatesApi.update(personId, day.id, { remind: on }),

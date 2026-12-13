@@ -158,7 +158,10 @@ function EntryRow({ entry, viewerId }: { entry: Entry; viewerId?: string }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
   const [editing, setEditing] = useState(false);
-  const remove = useWrite(() => entriesApi.remove(entry.id), { invalidate: TIMELINE_KEYS });
+  const remove = useWrite(() => entriesApi.remove(entry.id), {
+    invalidate: TIMELINE_KEYS,
+    trash: () => ({ kind: 'entry', id: entry.id }),
+  });
   const date = new Date(entry.occurredAt);
   const Icon = KIND_ICONS[entry.kind];
   const others = entry.people.filter((p) => p.id !== viewerId);
