@@ -13,7 +13,8 @@ radii, spacing, text size), never the principles.
 - **Content in serif, controls in sans.** Names, headings, lead text, notes: Newsreader.
   Navigation, labels, data, buttons: Source Sans 3.
 - **Rules instead of cards.** Structure comes from lines and whitespace, not boxes.
-  No shadows on page content; only overlays (command palette, sheets, menus) get one.
+  No shadows on page content; only overlays (command palette, sheets, menus, the
+  “Moved to the trash · Undo” notice) get one.
 - **One signal colour, the “red pencil”** (`signal`): only for things that are due,
   the active position and search hits. Never as hover or decoration.
 - **Dense, not cramped.** Much information at a glance; generous line height.

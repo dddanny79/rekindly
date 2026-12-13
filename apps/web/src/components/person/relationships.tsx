@@ -186,7 +186,9 @@ export function RelationshipsSection({
 }) {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
-  const remove = useWrite((id: string) => peopleApi.removeItem(personId, 'relationships', id));
+  const remove = useWrite((id: string) => peopleApi.removeItem(personId, 'relationships', id), {
+    trash: (id) => ({ kind: 'relationship', id }),
+  });
 
   return (
     <SideSection

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { Db } from '../db/client';
-import { files } from '../db/schema';
+import { files, people } from '../db/schema';
 import { DomainError } from '../lib/errors';
+import { nowIso } from '../lib/sql';
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const PHOTO_SIZE = 512;
@@ -44,12 +45,39 @@ export async function storePhoto(db: Db, dataDir: string, input: Buffer) {
     .get();
 }
 
-/** Removes a replaced or removed photo (an edit of the person, not deleted data). */
+/**
+ * Removes a file that was just stored and is not used (an import or a sync that
+ * failed). Photos people had go to the trash instead: `trashPhoto`.
+ */
 export async function removeFile(db: Db, dataDir: string, id: string) {
   const row = db.select().from(files).where(eq(files.id, id)).get();
   if (!row) return;
   db.delete(files).where(eq(files.id, id)).run();
   await rm(join(dataDir, 'files', row.path), { force: true });
+}
+
+/**
+ * A person's photo was replaced or removed: it goes to the trash with that person
+ * and can be put back for 30 days. Call it after the person no longer points to it.
+ */
+export function trashPhoto(db: Db, id: string, personId: string, now = nowIso()) {
+  db.update(files)
+    .set({ deletedAt: now, personId })
+    .where(and(eq(files.id, id), isNull(files.deletedAt)))
+    .run();
+}
+
+/**
+ * Deletes a photo for good, but only if no person (also none in the trash) still
+ * uses it. A trashed photo that is still in use simply leaves the trash.
+ */
+export async function purgeFile(db: Db, dataDir: string, id: string) {
+  const used = db.select({ id: people.id }).from(people).where(eq(people.photoFileId, id)).get();
+  if (used) {
+    db.update(files).set({ deletedAt: null }).where(eq(files.id, id)).run();
+    return;
+  }
+  await removeFile(db, dataDir, id);
 }
 
 export async function readStoredFile(db: Db, dataDir: string, id: string) {

@@ -13,10 +13,13 @@ test.describe('desktop', () => {
     await page.goto('/');
     const sidebar = page.getByRole('complementary');
     await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    // The browser tab names the page.
+    await expect(page).toHaveTitle('Today · Rekindly');
 
     await sidebar.getByRole('link', { name: 'People' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'People' })).toBeVisible();
     await expect(page).toHaveURL(/\/people$/);
+    await expect(page).toHaveTitle('People · Rekindly');
 
     await sidebar.getByRole('button', { name: /switch to German/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Personen' })).toBeVisible();
@@ -25,6 +28,7 @@ test.describe('desktop', () => {
     await page.goto('/organizations');
     await expect(page.getByRole('heading', { level: 1, name: 'Organisationen' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page).toHaveTitle('Organisationen · Rekindly');
   });
 
   test('loads bundled fonts without external requests', async ({ page }) => {

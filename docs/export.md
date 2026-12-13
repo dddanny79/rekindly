@@ -63,6 +63,8 @@ API: `GET /api/v1/export/json`, `GET /api/v1/export/vcf?spaceId=…`,
   `apps/server/src/db/schema`). Dates are ISO strings in UTC, birthdays `YYYY-MM-DD`
   or `--MM-DD`.
 - **The trash is included** (rows with `deletedAt`), so a restore brings it back.
+  This includes replaced or removed photos (`files` with `deletedAt` and the
+  `personId` they belonged to).
 - `entryPeople` keeps the order in which people were linked to an entry.
 - `davExtras`: vCard fields from address book clients that the app has no field for.
 - `themes`: themes made or imported on this instance (the built-in ones are part of the app).

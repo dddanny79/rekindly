@@ -6,6 +6,44 @@ breaking changes (always with a migration path for your data).
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-12-13
+
+### Added
+
+- **Undo after a delete:** whatever you delete in the app (a person, an
+  organization, a timeline entry, a fact, a question, a day, contact details, an
+  address, a link to an organization or a relationship, a space, tag, field or
+  relationship type, a theme, a photo) shows “Moved to the trash · Undo” at the
+  bottom for a few seconds. `⌘Z` / `Ctrl+Z` does the same outside of text fields. A
+  person or organization brought back this way opens again.
+- **The people list remembers how you left it:** sort order and filters (tag,
+  organization, favourites, indirect, archive) are kept per device, like the columns.
+  The name search lasts only for the tab. When the remembered filters match nobody,
+  “Show everyone” clears them.
+- **Tab titles:** the browser tab names the page (“Jana Berger · Rekindly”, “Today ·
+  Rekindly”, “Settings · Rekindly”), which helps with several tabs, the history and
+  bookmarks.
+
+### Changed
+
+- **Photos go to the trash:** a photo replaced or removed in the app, replaced by a
+  phone through CardDAV or added by an import you undo goes to the trash with its
+  person, with a preview. Restoring it makes it the person's photo again; the photo
+  they have then goes to the trash in its place.
+
+### Fixed
+
+- **Merging duplicates no longer loses a photo:** when the kept person took over the
+  other person's photo, purging the other person from the trash later deleted that
+  photo. Now the photo stays with the kept person, and their earlier photo goes to the
+  trash instead of staying behind unused.
+- Purging the trash removes a photo file only if no person uses it any more.
+
+### Upgrading from 0.3.5
+
+One database migration runs automatically (photos can be in the trash); the copy
+from before the update is kept in `/data/backups`. Nothing else to do.
+
 ## [0.3.5] — 2026-11-23
 
 ### Fixed
@@ -262,7 +300,8 @@ First public release:
 - API tokens, OpenAPI reference at `/api/docs`, MCP server for Claude
 - One Docker image (amd64, arm64), SQLite, no telemetry
 
-[Unreleased]: https://github.com/dddanny79/rekindly/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/dddanny79/rekindly/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/dddanny79/rekindly/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/dddanny79/rekindly/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/dddanny79/rekindly/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/dddanny79/rekindly/compare/v0.3.2...v0.3.3

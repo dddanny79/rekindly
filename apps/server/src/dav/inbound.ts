@@ -12,7 +12,7 @@ import {
   personDates,
 } from '../db/schema';
 import { createEntry } from '../entries/service';
-import { removeFile, storePhoto } from '../files/service';
+import { removeFile, storePhoto, trashPhoto } from '../files/service';
 import { notDeleted, nowIso } from '../lib/sql';
 import { OrgIndex } from '../organizations';
 import { mainAffiliation } from '../people/service';
@@ -444,7 +444,8 @@ export async function applyCard(db: Db, options: ApplyOptions): Promise<string> 
     if (newPhoto) await removeFile(db, options.dataDir, newPhoto.id);
     throw error;
   }
-  if (newPhoto && before?.photoFileId) await removeFile(db, options.dataDir, before.photoFileId);
+  // The photo the device replaced goes to the trash, like one replaced in the app.
+  if (newPhoto && before?.photoFileId) trashPhoto(db, before.photoFileId, id);
   return id;
 }
 

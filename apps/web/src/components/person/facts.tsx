@@ -41,7 +41,10 @@ function FactRow({ personId, fact }: { personId: string; fact: Fact }) {
       invalidate: FACT_KEYS,
     },
   );
-  const remove = useWrite(() => factsApi.remove(personId, fact.id), { invalidate: FACT_KEYS });
+  const remove = useWrite(() => factsApi.remove(personId, fact.id), {
+    invalidate: FACT_KEYS,
+    trash: () => ({ kind: 'fact', id: fact.id, name: fact.text }),
+  });
 
   return (
     <li

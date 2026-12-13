@@ -10,6 +10,7 @@ import {
 import { getAccountRow } from '../auth/account';
 import { addressKey } from '../dav/inbound';
 import type { Db } from '../db/client';
+import { trashPhoto } from '../files/service';
 import {
   addresses,
   affiliations,
@@ -209,6 +210,7 @@ export function mergePeople(db: Db, keepId: string, mergeId: string, take: Merge
   const other = getLivePerson(db, mergeId);
   const taken = new Set(take);
   const now = nowIso();
+  const tookPhoto = !!other.photoFileId && (taken.has('photo') || !keep.photoFileId);
 
   db.transaction(() => {
     // Values: taken where chosen, filled where empty.
@@ -226,9 +228,7 @@ export function mergePeople(db: Db, keepId: string, mergeId: string, take: Merge
     else if (through && (taken.has('metThrough') || !keep.metThroughPersonId)) {
       set.metThroughPersonId = through;
     }
-    if (other.photoFileId && (taken.has('photo') || !keep.photoFileId)) {
-      set.photoFileId = other.photoFileId;
-    }
+    if (tookPhoto) set.photoFileId = other.photoFileId;
     if (other.contactEveryDays && (taken.has('contactEveryDays') || !keep.contactEveryDays)) {
       set.contactEveryDays = other.contactEveryDays;
       set.contactRhythmSince = other.contactRhythmSince ?? keep.contactRhythmSince ?? now;
@@ -463,8 +463,15 @@ export function mergePeople(db: Db, keepId: string, mergeId: string, take: Merge
       .where(and(eq(people.id, keepId), eq(people.metThroughPersonId, keepId)))
       .run();
 
-    // The merged person goes to the trash; a hidden note keeps the trace.
-    db.update(people).set({ deletedAt: now, deletedVia: null }).where(eq(people.id, mergeId)).run();
+    // The merged person goes to the trash; a hidden note keeps the trace. A photo
+    // the kept person took over is theirs now, so purging the merged one keeps it;
+    // the kept person's own photo it replaced goes to the trash.
+    db.update(people)
+      .set({ deletedAt: now, deletedVia: null, ...(tookPhoto ? { photoFileId: null } : {}) })
+      .where(eq(people.id, mergeId))
+      .run();
+    if (tookPhoto && keep.photoFileId && keep.photoFileId !== other.photoFileId)
+      trashPhoto(db, keep.photoFileId, keepId, now);
     const t = TEXT[getAccountRow(db)?.locale === 'de' ? 'de' : 'en'];
     createEntry(
       db,

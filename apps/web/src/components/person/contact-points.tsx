@@ -137,7 +137,9 @@ export function ContactPointsSection({
       peopleApi.updateItem(personId, 'contact-points', id, input),
     { onSuccess: () => setEditing(null) },
   );
-  const remove = useWrite((id: string) => peopleApi.removeItem(personId, 'contact-points', id));
+  const remove = useWrite((id: string) => peopleApi.removeItem(personId, 'contact-points', id), {
+    trash: (id) => ({ kind: 'contactPoint', id }),
+  });
 
   return (
     <SideSection
