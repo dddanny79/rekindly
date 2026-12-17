@@ -242,12 +242,15 @@ of the database as it was:
 
 (time in UTC, then the version that did the update). The newest 3 copies are kept;
 the app removes older ones itself. If no copy can be written (disk full, `/data/backups`
-not writable), the app does not update and does not start — the log says why.
+not writable), the app does not update and does not start — the log says why. These
+copies are the database as it was, so people you deleted for good in the meantime are
+still in them until they rotate out; delete them by hand if that matters to you.
 
 After the update, the app checks that every reference in the database still points to
 an existing row. If not, it stops with a message naming the copy. Then go back to the
 previous image version, restore that copy as described under **Restore** above, and
-please report it as a bug.
+please report it as a bug. The app keeps refusing to start (also after a restart) until
+the references are repaired or the copy is restored.
 
 ## Other commands
 
