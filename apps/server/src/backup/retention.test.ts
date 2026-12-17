@@ -133,4 +133,16 @@ describe('instance ids in backup names (0.3.10)', () => {
     const gone = backupsToDelete(all, { keepNewest: 30 });
     expect(all.slice(0, 30).every((n) => !gone.includes(n))).toBe(true);
   });
+
+  it('Z1: an empty file never takes the place of a day, week or month (and is left alone)', () => {
+    const good = 'rekindly-2026-12-01T03-00-00Z.backup';
+    const empty = 'rekindly-2026-12-01T10-00-00Z.backup';
+    const older = 'rekindly-2026-11-30T03-00-00Z.backup';
+    expect(backupsToDelete([good, empty, older], { empty: [empty] })).toEqual([]);
+    // Without the information the newer file wins its day and the good one goes.
+    expect(backupsToDelete([good, empty, older])).toEqual([good]);
+    // Not the newest-N either.
+    expect(backupsToDelete([good, empty], { keepNewest: 1, empty: [empty] })).toEqual([]);
+    expect(backupsToDelete([good, empty, older], { keepNewest: 2, empty: [empty] })).toEqual([]);
+  });
 });

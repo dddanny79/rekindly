@@ -528,6 +528,8 @@ export const en = {
     pausedConfirm: 'The smaller size is right',
     fromThisServer: 'From this server',
     fromOtherServer: 'From another server',
+    unverified:
+      'The latest backup is at the target, but its size could not be checked, so no old backups were cleaned up.',
     rotationFailed: 'Old backups could not be removed from the target; the new backup is safe.',
     legacyKeep:
       'Your earlier setting to keep the newest {{count}} backups still applies, next to 7 days, 4 weeks and 6 months, until you save these settings again. After saving, only 7 days, 4 weeks and 6 months are kept.',

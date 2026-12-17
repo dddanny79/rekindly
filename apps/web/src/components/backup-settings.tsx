@@ -72,6 +72,9 @@ function Status({ settings }: { settings: BackupSettings }) {
             </FormMessage>
           </div>
         )}
+        {s.rotationUnverified && (
+          <div className="mt-1 text-signal break-words">{t('backup.unverified')}</div>
+        )}
         {s.rotationError && (
           <div className="mt-1 text-signal break-words">
             {t('backup.rotationFailed')} {s.rotationError}
@@ -133,7 +136,7 @@ function RemoteBackups() {
                   {f.modified ? when(f.modified) : f.name}
                   <span className="text-muted-foreground">
                     {' '}
-                    · {Math.max(1, Math.round(f.size / 1024))} KB
+                    {f.size !== null && <> · {Math.max(1, Math.round(f.size / 1024))} KB</>}
                   </span>
                   {f.thisServer !== null && (
                     <span className="text-muted-foreground">

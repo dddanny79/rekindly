@@ -18,6 +18,8 @@ export const backupStatusSchema = z.object({
   rotationReferenceSize: z.number().int().nullable().default(null),
   /** The last backup went through, but old ones could not be deleted (e.g. append-only target). */
   rotationError: z.string().nullable().default(null),
+  /** The new backup is at the target but its size could not be checked: nothing was cleaned up. */
+  rotationUnverified: z.boolean().default(false),
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
@@ -90,7 +92,8 @@ export type BackupConfigInput = z.infer<typeof backupConfigInputSchema>;
 
 export const backupFileSchema = z.object({
   name: z.string(),
-  size: z.number().int(),
+  /** `null` if the target does not report one. */
+  size: z.number().int().nullable(),
   modified: isoDateTimeSchema.nullable(),
   /** Only set when backups of several servers are in the folder: made by this server? */
   thisServer: z.boolean().nullable().default(null),

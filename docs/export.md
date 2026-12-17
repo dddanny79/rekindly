@@ -128,6 +128,10 @@ S3). In doubt nothing is deleted:
   that data went missing. Today and the settings page show a notice with the button **The
   smaller size is right**; until it is pressed, or a backup of normal size follows, older
   backups stay.
+- A file the target lists with 0 bytes is not a backup: if it is the one just uploaded it
+  is removed and the run fails; older empty files take no day, week or month and are left
+  alone. If the target reports no sizes at all, nothing is cleaned up and the settings page
+  says so.
 - If the target refuses to delete (e.g. append-only storage), the backup still counts as
   successful; the settings page shows the problem separately.
 - If you had set “keep N backups” above 14 in an earlier version, the newest N stay (next to

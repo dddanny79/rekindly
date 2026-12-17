@@ -46,7 +46,8 @@ breaking changes (always with a migration path for your data).
   instance makes no scheduled backup. The “Keep backups” setting is gone. Old file names
   without an id are only deleted once this instance has seven days of its own backups and
   no other instance's files are in the folder. A copied `/data` folder has the same id:
-  give it its own backup folder.
+  give it its own backup folder. Instances that share a backup folder should be
+  updated within the same week.
 - **Restoring is safer:** never two at once; the instance must still be empty when the data
   is written; a failed restore removes only the photos it wrote itself and never touches
   existing files; a backup may not unpack to more than 512 MiB.

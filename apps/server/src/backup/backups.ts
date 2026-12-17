@@ -80,6 +80,7 @@ const EMPTY_STATUS: BackupStatus = {
   rotationPausedFile: null,
   rotationReferenceSize: null,
   rotationError: null,
+  rotationUnverified: false,
 };
 
 export const readStatus = (db: Db): BackupStatus => ({
@@ -166,6 +167,7 @@ export function saveBackupSettings(ctx: BackupContext, input: BackupConfigInput)
       rotationPausedFile: null,
       rotationReferenceSize: null,
       rotationError: null,
+      rotationUnverified: false,
     });
   }
   return backupSettings(ctx.db);
@@ -272,10 +274,10 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
     }
     const existing = await target.list();
     const arrived = existing.find((f) => f.name === name);
-    // Only a file that is clearly *smaller* than what was sent is a broken upload and goes.
-    // A missing, zero or different-but-not-smaller size may be a listing that lags behind
-    // (or a target that reports no sizes): keep the file, don't rotate, say so.
-    if (arrived && arrived.size > 0 && arrived.size < file.length) {
+    // A file the target lists as smaller than what was sent — also an empty one (0 bytes) —
+    // is a broken upload: remove it, never rotate. If the target reports no size at all the
+    // file may be fine: keep it, don't rotate, say so (`rotationUnverified`).
+    if (arrived && arrived.size !== null && arrived.size < file.length) {
       await target.remove(name).catch(() => undefined);
       throw new TargetError(
         'The backup was uploaded but is not at the target in full. Older backups were kept.',
@@ -286,7 +288,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
     // From here the backup is safe at the target; what follows only tidies up.
     const mine = ownBackups(existing, instance);
     const previous = mine
-      .filter((f) => f.name !== name && ourBackupTime(f.name))
+      .filter((f) => f.name !== name && f.size !== 0 && ourBackupTime(f.name))
       .sort((a, b) => backupTime(b.name).localeCompare(backupTime(a.name)))[0];
     // The size to compare with: the last *successful* backup (a failed run leaves files
     // behind that say nothing), or — while rotation is paused — the size from before the drop.
@@ -298,15 +300,18 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
       file.length < reference * SHRINK_FACTOR;
     let rotationError: string | null = null;
     if (!verified) {
-      rotationError =
-        'The backup is at the target, but its size could not be checked, so old backups were kept.';
+      log.warn(`Backup: ${name} is at the target, but its size could not be checked`);
     } else if (!shrunk && !isEmpty(ctx.db)) {
       const stored = readSetting<StoredConfig>(ctx.db, CONFIG_KEY);
       const keepNewest = stored?.keep && stored.keep > DEFAULT_KEEP ? stored.keep : 0;
       try {
         const doomed = backupsToDelete(
           mine.map((f) => f.name),
-          { protect: [name], keepNewest },
+          {
+            protect: [name],
+            keepNewest,
+            empty: mine.filter((f) => f.size === 0).map((f) => f.name),
+          },
         );
         for (const old of doomed) await target.remove(old);
       } catch (error) {
@@ -325,6 +330,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
       rotationPausedFile: shrunk ? (status.rotationPausedFile ?? name) : null,
       rotationReferenceSize: shrunk ? reference : null,
       rotationError,
+      rotationUnverified: !verified,
     };
     writeSetting(ctx.db, STATUS_KEY, next);
     if (shrunk) {
@@ -355,6 +361,7 @@ export function resumeRotation(db: Db): BackupStatus {
     rotationPausedFile: null,
     rotationReferenceSize: null,
     rotationError: null,
+    rotationUnverified: false,
   };
   writeSetting(db, STATUS_KEY, next);
   return next;

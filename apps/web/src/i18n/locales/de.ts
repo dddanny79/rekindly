@@ -533,6 +533,8 @@ export const de: Translations = {
     pausedConfirm: 'Die kleinere Größe stimmt',
     fromThisServer: 'Von diesem Server',
     fromOtherServer: 'Von einem anderen Server',
+    unverified:
+      'Das neueste Backup liegt am Ziel, aber seine Größe ließ sich nicht prüfen. Deshalb wurden keine alten Backups aufgeräumt.',
     rotationFailed:
       'Alte Backups konnten am Ziel nicht entfernt werden; das neue Backup ist sicher.',
     legacyKeep:

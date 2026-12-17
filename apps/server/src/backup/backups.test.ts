@@ -50,8 +50,8 @@ async function webdavServer() {
     put: null as null | ((data: Buffer) => { store: Buffer | null; status: number }),
     /** The next n listings fail with HTTP 503. */
     listFailures: 0,
-    /** List every file with size 0 (a file still being written). */
-    listSizeZero: false,
+    /** List files without a size (none) or with size 0 (zero) instead of the real one. */
+    listSize: null as null | 'none' | 'zero',
     /** Status for DELETE (the file stays) instead of 204. */
     deleteStatus: null as number | null,
   };
@@ -79,7 +79,7 @@ async function webdavServer() {
       }
       const items = [...files].map(
         ([n, d]) =>
-          `<d:response><d:href>/dav/backups/${encodeURIComponent(n)}</d:href><d:propstat><d:prop><d:getcontentlength>${hooks.listSizeZero ? 0 : d.length}</d:getcontentlength><d:getlastmodified>Mon, 12 Oct 2026 01:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>`,
+          `<d:response><d:href>/dav/backups/${encodeURIComponent(n)}</d:href><d:propstat><d:prop>${hooks.listSize === 'none' ? '' : `<d:getcontentlength>${hooks.listSize === 'zero' ? 0 : d.length}</d:getcontentlength>`}<d:getlastmodified>Mon, 12 Oct 2026 01:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>`,
       );
       res
         .writeHead(207, { 'content-type': 'application/xml' })
@@ -702,31 +702,59 @@ describe('last backup fixes (0.3.10)', () => {
     expect(oldNames.some((n) => !dav.files.has(n))).toBe(true);
   });
 
-  it('R3: a file that shows no size (yet) is kept, nothing is rotated, and it is reported', async () => {
+  it('R3: a file that shows no size is kept, nothing is rotated, and it is reported', async () => {
     const dav = await webdavServer();
     const t = await filled();
     await configure(t, webdav(dav.url));
     const mine = davInstance(t.db);
     Array.from({ length: 30 }, (_, i) => dav.files.set(withId(i + 1, mine), Buffer.alloc(10, 1)));
     const before = dav.files.size;
-    // The server lists the file without a size (it is still being written).
-    const real = dav.hooks.put;
-    expect(real).toBeNull();
-    dav.hooks.listSizeZero = true;
+    // The server lists the files without a size.
+    dav.hooks.listSize = 'none';
     const status = await run(t);
     expect(status.lastError).toBeNull();
-    expect(status.rotationError).toMatch(/size|verify/i);
+    expect(status.rotationUnverified).toBe(true);
+    expect(status.rotationError).toBeNull();
     expect(dav.files.size).toBe(before + 1);
     expect(dav.files.has(status.lastFile!)).toBe(true);
-
-    // A piece that is clearly smaller than what was sent is removed, as before. (The file
-    // above moves to another name first: two runs in one second would share one.)
+    // Next time the size is there again: the flag is gone.
+    dav.hooks.listSize = null;
     dav.files.set(withId(31, mine), dav.files.get(status.lastFile!)!);
     dav.files.delete(status.lastFile!);
-    dav.hooks.listSizeZero = false;
-    dav.hooks.put = (data) => ({ store: data.subarray(0, 100), status: 201 });
-    expect((await run(t)).lastError).toBeTruthy();
-    expect(dav.files.size).toBe(before + 1);
+    expect((await run(t)).rotationUnverified).toBe(false);
+  });
+
+  it('Z1: a file the target lists with 0 bytes is removed and reported, the good backup stays', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    Array.from({ length: 10 }, (_, i) => dav.files.set(withId(i + 1, mine), Buffer.alloc(10, 1)));
+    const before = new Set(dav.files.keys());
+    // The upload is answered with 201, but what is stored (and listed) is empty.
+    dav.hooks.put = () => ({ store: Buffer.alloc(0), status: 201 });
+    const failed = await run(t);
+    expect(failed.lastError).toBeTruthy();
+    expect(new Set(dav.files.keys())).toEqual(before);
+  });
+
+  it('Z1: the night after an empty file takes no day from the good backups', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    // One backup per day for 9 days; yesterday also has a 10:00 one of 0 bytes.
+    const good = (n: number) => withId(n, mine);
+    Array.from({ length: 9 }, (_, i) => dav.files.set(good(i + 1), Buffer.alloc(10, 1)));
+    const empty = good(1).replace('T03-00-00Z', 'T10-00-00Z');
+    dav.files.set(empty, Buffer.alloc(0));
+    const status = await run(t);
+    expect(status.lastError).toBeNull();
+    // Yesterday's 03:00 backup is still there (the empty one did not take its day), and so is
+    // every day the 7-day rule keeps. The empty file is not a backup and left alone.
+    expect(dav.files.has(good(1))).toBe(true);
+    expect(dav.files.has(good(6))).toBe(true);
+    expect(dav.files.has(status.lastFile!)).toBe(true);
   });
 
   it('N1: the same address written differently does not end the pause', async () => {
@@ -775,6 +803,7 @@ describe('backupDue', () => {
     rotationPausedFile: null,
     rotationReferenceSize: null,
     rotationError: null,
+    rotationUnverified: false,
     ...patch,
   });
   const at = (h: number, m = 0) => new Date(2026, 9, 12, h, m);

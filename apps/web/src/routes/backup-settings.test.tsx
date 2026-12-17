@@ -31,6 +31,7 @@ const settings = (
       rotationPausedFile: null,
       rotationReferenceSize: null,
       rotationError: null,
+      rotationUnverified: false,
       ...patch,
     },
   }) satisfies BackupSettings;
@@ -107,5 +108,14 @@ describe('backup settings', () => {
     );
     expect(await screen.findByText(/From this server/)).toBeInTheDocument();
     expect(screen.getAllByText(/From another server/)).toHaveLength(1);
+  });
+
+  it('says when the size of the new backup could not be checked, apart from failed deletes', async () => {
+    mockApi(SIGNED_IN, {
+      'GET /api/v1/backup': () => Response.json(settings({ rotationUnverified: true })),
+    });
+    open();
+    expect(await screen.findByText(/its size could not be checked/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be removed/)).not.toBeInTheDocument();
   });
 });

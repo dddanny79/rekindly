@@ -94,14 +94,17 @@ export interface RetentionOptions {
   protect?: string[];
   /** Also keep the newest N (a “keep N” setting from before 7/4/6). */
   keepNewest?: number;
+  /** Files the target reports with 0 bytes: no backup, so they take no day, week or month. */
+  empty?: string[];
 }
 
 /** The names to delete; everything that is not one of our backups is never in the list. */
 export function backupsToDelete(names: string[], options: RetentionOptions = {}): string[] {
+  const empty = new Set(options.empty ?? []);
   const ours = names
     .flatMap((name) => {
       const time = ourBackupTime(name);
-      return time ? [{ name, time }] : [];
+      return time && !empty.has(name) ? [{ name, time }] : [];
     })
     .sort((a, b) => b.time.getTime() - a.time.getTime() || b.name.localeCompare(a.name));
   const keep = new Set<string>(options.protect ?? []);
