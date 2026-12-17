@@ -65,20 +65,42 @@ export function encryptBackup(json: string, passphrase: string): Buffer {
   return Buffer.concat([MAGIC, salt, iv, cipher.getAuthTag(), data]);
 }
 
-/** The export JSON inside a backup file; throws `wrong_passphrase` if it does not open. */
-export function decryptBackup(file: Buffer, passphrase: string): string {
+/**
+ * The most a backup may unpack to. The JSON has to fit in one string (a little over
+ * 500 MB in Node), and a small file must not be able to fill the memory.
+ */
+export const MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
+
+/**
+ * The export JSON inside a backup file; throws `wrong_passphrase` if it does not open
+ * and `backup_too_large` if it unpacks to more than `maxBytes`.
+ */
+export function decryptBackup(
+  file: Buffer,
+  passphrase: string,
+  maxBytes = MAX_UNPACKED_BYTES,
+): string {
   if (!isBackupFile(file)) throw new DomainError(400, 'invalid_export');
   let offset = MAGIC.length;
   const take = (n: number) => file.subarray(offset, (offset += n));
   const salt = take(16);
   const iv = take(12);
   const tag = take(16);
+  let zipped: Buffer;
   try {
     const decipher = createDecipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv);
     decipher.setAuthTag(tag);
-    const zipped = Buffer.concat([decipher.update(file.subarray(offset)), decipher.final()]);
-    return gunzipSync(zipped).toString('utf8');
+    zipped = Buffer.concat([decipher.update(file.subarray(offset)), decipher.final()]);
   } catch {
     throw new DomainError(400, 'wrong_passphrase');
+  }
+  // The password is right from here on (the tag held), so a failure is the file itself.
+  try {
+    return gunzipSync(zipped, { maxOutputLength: maxBytes }).toString('utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new DomainError(400, 'backup_too_large');
+    }
+    throw new DomainError(400, 'invalid_export');
   }
 }

@@ -1355,6 +1355,8 @@ export const de: Translations = {
     invalid_export: 'Das ist keine vollständige Exportdatei dieser App.',
     export_too_new: 'Dieser Export stammt aus einer neueren Version. Aktualisiere zuerst die App.',
     not_empty: 'Der Import geht nur in eine Instanz ohne Personen, Organisationen und Einträge.',
+    restore_in_progress: 'Eine Wiederherstellung läuft bereits. Warte, bis sie fertig ist.',
+    backup_too_large: 'Dieses Backup enthält mehr Daten, als die App wiederherstellen kann.',
     wrong_passphrase: 'Das Backup-Passwort ist falsch.',
     backup_passphrase_required: 'Lege ein Backup-Passwort fest (mindestens 8 Zeichen).',
     backup_target_required:

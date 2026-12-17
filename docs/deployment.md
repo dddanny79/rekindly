@@ -194,7 +194,10 @@ Everything lives in `/data`:
 
 The simplest way: **automatic, encrypted backups** to WebDAV or S3, set up in the
 app (Settings → Data) — see [export](export.md#automatic-backups). The snapshots
-below are an additional, server-side option.
+below are an additional, server-side option. The app keeps the newest backup of each of the
+last 7 days, 4 weeks and 6 months at the target and stops deleting after a much smaller
+backup (see [export](export.md#automatic-backups)); the copies it makes before an update
+(`pre-update-*.sqlite`, the newest three) are separate and not part of that rotation.
 
 **Consistent backup while the app runs** (the image contains no `sqlite3` binary;
 the app does it itself):

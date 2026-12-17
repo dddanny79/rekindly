@@ -90,7 +90,12 @@ API: `GET /api/v1/export/json`, `GET /api/v1/export/vcf?spaceId=…`,
 3. Reconnect devices (Settings → Sync, API & MCP): new app passwords, calendar links and API tokens.
 
 The import checks every photo against its checksum and all references; on any
-problem nothing is imported.
+problem nothing is imported. Only one restore runs at a time (a second one is refused
+with `restore_in_progress`), and it only works while the instance is still empty — also
+at the moment the data is written, not just when it starts. If it fails, only the photo
+files it wrote itself are removed. A photo whose file name is already taken in `files/`
+is stored under another name; existing files are never overwritten or deleted. A backup
+file may unpack to at most 512 MiB (`backup_too_large`).
 
 ## Automatic backups
 
@@ -103,7 +108,18 @@ encrypts it and uploads it to
 - **S3-compatible** storage (Hetzner Object Storage, Backblaze B2, AWS S3, MinIO …;
   path-style requests, Signature Version 4).
 
-The newest backups are kept (default 14), older ones are deleted. **Back up now**
+After each backup, old ones are thinned out: the newest backup of each of the last
+**7 days, 4 weeks and 6 months** is kept, the rest is deleted (the same for WebDAV and
+S3). Only files that are clearly this app's backups — `rekindly-<date>.backup`, or the
+same with the name used before the rename — are ever deleted; everything else in the
+folder or bucket stays. The setting “keep N backups” of earlier versions is no longer
+used.
+
+**If a backup is much smaller than the one before** (less than 75 % of its size; sizes
+under 20 KB are not compared), nothing is deleted this time: a sudden drop can mean that
+data went missing, and rotating out the good backups would then lose them. Today shows a
+notice with the button **The smaller size is right**; until it is pressed, or a backup
+of normal size follows, older backups stay. **Back up now**
 runs one immediately, **Test connection** writes and deletes a small test file. A
 failed backup, or none for more than three days, shows a warning on the Today page.
 If a run fails, the app tries again every hour until it succeeds that day.
@@ -134,7 +150,8 @@ Or download a `.backup` file from the target and choose it under **Restore**; th
 app then asks for its backup password.
 
 API: `GET`/`PUT /api/v1/backup`, `POST /api/v1/backup/test`, `POST /api/v1/backup/run`,
-`GET /api/v1/backup/files`, `POST /api/v1/backup/restore`; `POST /api/v1/import`
+`POST /api/v1/backup/rotation/resume`, `GET /api/v1/backup/files`,
+`POST /api/v1/backup/restore`; `POST /api/v1/import`
 also accepts a backup file (`Content-Type: application/octet-stream`, password in the
 header `X-Backup-Passphrase`, URL-encoded).
 

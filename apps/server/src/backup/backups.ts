@@ -288,7 +288,14 @@ export async function restoreFromTarget(ctx: BackupContext, name: string, passph
   } catch (error) {
     throw new DomainError(502, 'backup_target_failed', targetMessage(error));
   }
-  return importAll(ctx.db, ctx.dataDir, JSON.parse(decryptBackup(file, passphrase)));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decryptBackup(file, passphrase));
+  } catch (error) {
+    if (error instanceof DomainError) throw error;
+    throw new DomainError(400, 'invalid_export');
+  }
+  return importAll(ctx.db, ctx.dataDir, parsed);
 }
 
 /** Local date `YYYY-MM-DD` in the server's time zone. */

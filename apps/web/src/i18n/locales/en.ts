@@ -1335,6 +1335,8 @@ export const en = {
     invalid_export: 'This is not a complete export file of this app.',
     export_too_new: 'This export is from a newer version. Update the app first.',
     not_empty: 'Import only works in an instance without people, organizations or entries.',
+    restore_in_progress: 'A restore is already running. Wait until it is finished.',
+    backup_too_large: 'This backup unpacks to more data than the app can restore.',
     wrong_passphrase: 'The backup password is wrong.',
     backup_passphrase_required: 'Set a backup password (at least 8 characters).',
     backup_target_required: 'Fill in the backup target completely (incl. password or secret key).',
