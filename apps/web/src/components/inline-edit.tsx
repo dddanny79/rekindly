@@ -1,8 +1,10 @@
 import { Pencil } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BreakableText } from '@/components/breakable-text';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { errorMessage } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
 interface InlineTextProps {
@@ -67,8 +69,8 @@ export function InlineText({
     try {
       await onSave(draft);
       stop();
-    } catch {
-      setError(t('errors.unknown'));
+    } catch (caught) {
+      setError(errorMessage(t, caught));
     } finally {
       setSaving(false);
     }
@@ -116,12 +118,14 @@ export function InlineText({
 
   const empty = !value;
   if (href && !empty) {
+    const shown = display ?? value;
+    const linkText = typeof shown === 'string' ? <BreakableText value={shown} /> : shown;
     // A link cannot also start editing on tap, so editing gets its own button
     // (always visible on touch screens, on hover/focus with a mouse).
     return (
       <div className={cn('group flex max-w-full min-w-0 items-center gap-1', className)}>
-        <a href={href} target="_blank" rel="noreferrer" className="min-w-0 break-all underline">
-          {display ?? value}
+        <a href={href} target="_blank" rel="noreferrer" className="min-w-0 break-words underline">
+          {linkText}
         </a>
         <Button
           ref={button}
