@@ -10,7 +10,7 @@ import { EmptyRow, SideRow, SideSection } from '@/components/side-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { organizationsApi, organizationsQuery, peopleApi, spacesQuery, useWrite } from '@/lib/data';
-import { formatPartialDate, parsePartialDate } from '@/lib/dates';
+import { formatPartialDate, parsePartialDate, partialDateInput } from '@/lib/dates';
 import { errorMessage } from '@/lib/errors';
 import { spaceName } from '@/lib/labels';
 
@@ -46,8 +46,7 @@ function AffiliationForm({
   pending: boolean;
   error: unknown;
 }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? 'en';
+  const { t } = useTranslation();
   // All spaces: organizations elsewhere are offered too, marked with their space.
   const { data: organizations = [] } = useQuery(organizationsQuery({}));
   const { data: spaces = [] } = useQuery(spacesQuery);
@@ -67,8 +66,9 @@ function AffiliationForm({
   }));
   const [form, setForm] = useState<FormValue>({
     role: initial?.role ?? '',
-    startedOn: initial?.startedOn ? formatPartialDate(initial.startedOn, locale) : '',
-    endedOn: initial?.endedOn ? formatPartialDate(initial.endedOn, locale) : '',
+    // As it is typed, so that the form reads it back (not the words shown in the list).
+    startedOn: partialDateInput(initial?.startedOn ?? null) ?? '',
+    endedOn: partialDateInput(initial?.endedOn ?? null) ?? '',
     isPrimary: initial?.isPrimary ?? false,
   });
   const [dateError, setDateError] = useState(false);

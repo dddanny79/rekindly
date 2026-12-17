@@ -57,11 +57,17 @@ export function nextBirthday(value: string, today = new Date()) {
   return { days, turns: birthYear ? next.getFullYear() - birthYear : null };
 }
 
-/** `YYYY`, `YYYY-MM` or `YYYY-MM-DD` for display ("2017", "03/2026", "02.10.2026"). */
+/** `YYYY`, `YYYY-MM` or `YYYY-MM-DD` for display ("2017", "May 2026", "Oct 2, 2026"). */
 export function formatPartialDate(value: string, locale: string): string {
   const [y, m, d] = value.split('-');
   if (!m) return y!;
-  if (!d) return locale.startsWith('de') ? `${m}/${y}` : `${m}/${y}`;
+  if (!d) {
+    return new Intl.DateTimeFormat(locale, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${y}-${m}-01T00:00:00Z`));
+  }
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
     new Date(`${value}T00:00:00Z`),
   );
