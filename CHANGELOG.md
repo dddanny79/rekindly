@@ -6,6 +6,8 @@ breaking changes (always with a migration path for your data).
 
 ## [Unreleased]
 
+## [0.3.7] — 2026-12-17
+
 ### Changed
 
 - **Backups remember longer** — **please read: this changes which backups are deleted.**
@@ -77,6 +79,14 @@ breaking changes (always with a migration path for your data).
   advisories).
 - `MIGRATIONS_DIR` is documented; the backup step in the Coolify guide points to the
   built-in backups.
+
+### Upgrading from 0.3.6
+
+No database migration. The first start takes a moment longer once, because the search
+index is cleaned. Please read the note on backups above: which old backups are deleted
+changes. If you use AI or MCP: notes from a space that is not “AI allowed”, or linked to
+a person in one, no longer reach it. Photo files nobody uses any more are removed for good
+by the daily clean-up.
 
 ## [0.3.6] — 2026-12-13
 
@@ -372,7 +382,8 @@ First public release:
 - API tokens, OpenAPI reference at `/api/docs`, MCP server for Claude
 - One Docker image (amd64, arm64), SQLite, no telemetry
 
-[Unreleased]: https://github.com/dddanny79/rekindly/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/dddanny79/rekindly/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/dddanny79/rekindly/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/dddanny79/rekindly/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/dddanny79/rekindly/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/dddanny79/rekindly/compare/v0.3.3...v0.3.4
