@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, readFile, rm, writeFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 import { count, eq, sql } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import {
   affiliations,
   contactPoints,
   davExtras,
+  contactImports,
   entries,
   entryPeople,
   facts,
@@ -179,11 +180,38 @@ function chunks<T>(list: T[], size = 200): T[][] {
   return result;
 }
 
+/** Only one restore runs at a time (per process): a second one is refused. */
+let restoring = false;
+
+/** A path in `dir` that does not exist yet: `name`, else `<name>-2.ext`, `<name>-3.ext` … */
+async function freePath(dir: string, name: string) {
+  const ext = extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let n = 1; ; n += 1) {
+    const candidate = n === 1 ? name : `${stem}-${n}${ext}`;
+    const exists = await access(join(dir, candidate)).then(
+      () => true,
+      () => false,
+    );
+    if (!exists) return candidate;
+  }
+}
+
 /**
  * Restores an export into an empty instance (the account stays as it is). The
  * seeded spaces and relationship types are replaced by the exported ones.
  */
 export async function importAll(db: Db, dataDir: string, input: unknown) {
+  if (restoring) throw new DomainError(409, 'restore_in_progress');
+  restoring = true;
+  try {
+    return await restore(db, dataDir, input);
+  } finally {
+    restoring = false;
+  }
+}
+
+async function restore(db: Db, dataDir: string, input: unknown) {
   const parsed = importSchema.safeParse(input);
   if (!parsed.success) throw new DomainError(400, 'invalid_export');
   const file = parsed.data;
@@ -198,7 +226,9 @@ export async function importAll(db: Db, dataDir: string, input: unknown) {
   if (!photos.success) throw new DomainError(400, 'invalid_export');
   if (!isEmpty(db)) throw new DomainError(409, 'not_empty');
 
-  // Photos first; removed again if the import fails.
+  // Photos first; the ones written here are removed again if the import fails. A file
+  // that already sits at the path is not ours: it is never overwritten or removed, the
+  // photo gets another name instead.
   const written: string[] = [];
   const fileRows: Record<string, unknown>[] = [];
   try {
@@ -207,10 +237,20 @@ export async function importAll(db: Db, dataDir: string, input: unknown) {
       if (createHash('sha256').update(content).digest('hex') !== f.sha256) {
         throw new DomainError(400, 'invalid_export');
       }
-      const target = join(dataDir, 'files', f.path);
-      await writeFile(target, content);
-      written.push(target);
-      const row: Record<string, unknown> = { ...f };
+      const dir = join(dataDir, 'files');
+      let path = await freePath(dir, f.path);
+      for (;;) {
+        try {
+          await writeFile(join(dir, path), content, { flag: 'wx' });
+          break;
+        } catch (error) {
+          // Someone else took the name in the meantime: try the next one.
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          path = await freePath(dir, f.path);
+        }
+      }
+      written.push(join(dir, path));
+      const row: Record<string, unknown> = { ...f, path };
       delete row.data;
       fileRows.push(row);
     }
@@ -219,11 +259,16 @@ export async function importAll(db: Db, dataDir: string, input: unknown) {
 
     const sqlite = db.$client;
     sqlite.transaction(() => {
+      // Photos were written a moment ago; whatever was created since then wins.
+      if (!isEmpty(db)) throw new DomainError(409, 'not_empty');
       // References are checked at the end, so the order inside does not matter.
       sqlite.pragma('defer_foreign_keys = ON');
       // Settings of this instance stay (e.g. the backup target needed to restore).
       for (const { key } of db.select({ key: settings.key }).from(settings).all())
         if (!instanceSetting(key)) db.delete(settings).where(eq(settings.key, key)).run();
+      // The import history points at the spaces replaced below and describes data that
+      // is gone (an empty instance); it would fail the reference check at the end.
+      db.delete(contactImports).run();
       for (const table of [fieldDefinitions, tags, relationshipTypes, spaces, themes]) {
         db.delete(table).run();
       }

@@ -30,6 +30,11 @@ export const spaces = sqliteTable(
   (t) => [check('spaces_name_check', sql`${t.name} is not null or ${t.nameKey} is not null`)],
 );
 
+/**
+ * Photos. A row that no person refers to (`people.photo_file_id`) and that is not in the
+ * trash (`deleted_at`) counts as left behind: the daily clean-up removes it after a day.
+ * A new kind of file stored here needs its own reference check there first.
+ */
 export const files = sqliteTable('files', {
   id: id(),
   /** Path relative to `DATA_DIR/files`. */

@@ -62,6 +62,9 @@ const KNOWN = [
   'layout_unknown',
 ] as const;
 
+/** The server says the thing does not exist (any other failure is not “not found”). */
+export const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
+
 /** User-facing message for a failed request or WebAuthn ceremony. */
 export function errorMessage(t: TFunction, error: unknown): string {
   if (error instanceof ApiError) {

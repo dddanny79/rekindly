@@ -5,9 +5,17 @@
  */
 import { z } from 'zod';
 import { personDateLabel } from '@app/shared';
-import { aiSpaces, allowedPerson, day, NotAllowedError, personBriefing } from '../ai/context';
+import {
+  aiSearchScope,
+  aiSpaces,
+  allowedPerson,
+  day,
+  NotAllowedError,
+  personBriefing,
+  visibleReminders,
+} from '../ai/context';
 import type { Db } from '../db/client';
-import { createEntry } from '../entries/service';
+import { createEntry, lastContactOf } from '../entries/service';
 import { DomainError } from '../lib/errors';
 import { addReminder } from '../reminders/service';
 import { search } from '../search/service';
@@ -65,13 +73,17 @@ export const TOOLS: Tool[] = [
     write: false,
     run: (ctx, args: z.infer<typeof searchInput>) => {
       const allowed = aiSpaces(ctx.db);
-      const results = search(ctx.db, { q: args.query, type: 'person', limit: 100 })
-        .results.filter((r) => r.type === 'person' && allowed.has(r.spaceId))
+      // Words of notes that are not visible to an AI neither find a person nor show up.
+      const results = search(
+        ctx.db,
+        { q: args.query, type: 'person', limit: 100 },
+        aiSearchScope(ctx.db, allowed),
+      )
+        .results.flatMap((r) => (r.type === 'person' && allowed.has(r.spaceId) ? [r] : []))
         .slice(0, args.limit ?? 10);
       if (!results.length) return `No people found for “${args.query}”.`;
       return results
         .map((r) => {
-          if (r.type !== 'person') return '';
           const match = r.matches[0];
           return `- ${r.person.displayName} (id ${r.id})${r.subtitle ? ` — ${r.subtitle}` : ''}${match ? ` · found in ${match.field}: ${match.text}` : ''}`;
         })
@@ -102,16 +114,27 @@ export const TOOLS: Tool[] = [
       const allowed = aiSpaces(ctx.db);
       const today = getToday(ctx.db, {});
       const ok = (ref: { spaceId: string } | null | undefined) => !!ref && allowed.has(ref.spaceId);
-      const reminders = today.reminders.filter((r) => ok(r.person));
+      const reminders = visibleReminders(
+        ctx.db,
+        today.reminders.filter((r) => ok(r.person)),
+        allowed,
+      );
       const birthdays = today.birthdays.filter((b) => ok(b.person));
       const dates = today.dates.filter((d) => ok(d.person));
       const overdue = today.overdueContacts.filter((o) => ok(o.person));
+      // The date of a contact is only given if the note behind it is visible; if there are
+      // only hidden contacts, nothing is said (not “never”, which would be untrue).
+      const lastText = (o: (typeof overdue)[number]) => {
+        const last = lastContactOf(ctx.db, o.person.id, [...allowed.keys()]);
+        if (last) return `, last ${day(last.occurredAt)}`;
+        return o.lastContactAt ? '' : ', last never';
+      };
       return [
         `Date: ${today.date}`,
         `## Due follow-ups\n${reminders.map((r) => `- ${r.dueOn}: ${r.title} — ${r.person!.displayName} (id ${r.person!.id})`).join('\n') || '- none'}`,
         `## Birthdays\n${birthdays.map((b) => `- ${b.on} (in ${b.inDays} days): ${b.person.displayName}${b.turns ? `, turns ${b.turns}` : ''}`).join('\n') || '- none'}`,
         `## Other recurring days\n${dates.map((d) => `- ${d.on} (in ${d.inDays} days): ${personDateLabel(d, 'en')} — ${d.person.displayName}${d.years ? (d.kind === 'memorial' ? `, ${d.years} years ago` : `, ${d.years} years`) : ''}`).join('\n') || '- none'}`,
-        `## Overdue to contact\n${overdue.map((o) => `- ${o.person.displayName} (every ${o.contactEveryDays} days, last ${o.lastContactAt ? day(o.lastContactAt) : 'never'})`).join('\n') || '- none'}`,
+        `## Overdue to contact\n${overdue.map((o) => `- ${o.person.displayName} (every ${o.contactEveryDays} days${lastText(o)})`).join('\n') || '- none'}`,
       ].join('\n\n');
     },
   },

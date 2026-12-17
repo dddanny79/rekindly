@@ -13,6 +13,8 @@ interface Stored {
   model: string | null;
   /** Sealed with the instance key (see `secretKey`). */
   apiKey: string | null;
+  /** The provider and server the key was entered for (see `keyTarget`). Kept while AI is off. */
+  keyFor?: string | null;
 }
 
 /** What a provider call needs, with the API key opened. */
@@ -90,13 +92,18 @@ export function aiSettings(db: Db): AiSettings {
   };
 }
 
+/** Where a key would be sent: the provider, and for OpenAI-compatible ones the server's origin. */
+function keyTarget(provider: string, baseUrl: string | null | undefined): string {
+  if (provider !== 'openai') return provider;
+  try {
+    return `openai ${new URL(baseUrl ?? '').origin}`;
+  } catch {
+    return 'openai';
+  }
+}
+
 export function saveAiSettings(db: Db, key: Buffer, input: AiSettingsInput): AiSettings {
   const current = read(db);
-  const apiKey = input.clearApiKey
-    ? null
-    : input.apiKey
-      ? sealSecret(key, input.apiKey)
-      : (current?.apiKey ?? null);
   let baseUrl = input.baseUrl?.trim() || null;
   if (input.provider === 'openai') {
     try {
@@ -108,6 +115,29 @@ export function saveAiSettings(db: Db, key: Buffer, input: AiSettingsInput): AiS
     }
     if (!input.model?.trim()) throw new DomainError(400, 'ai_model_required');
   }
+  // A stored key belongs to the provider and server it was entered for. Sending it to
+  // another one would hand it to whoever runs that server (and let anybody with a
+  // session read it out by pointing the address at their own). So it is dropped when a
+  // different target is saved; while AI is off it is kept for the target it was for.
+  const target = input.provider === 'off' ? null : keyTarget(input.provider, baseUrl);
+  const keptFor =
+    current?.keyFor ??
+    (current && current.provider !== 'off' ? keyTarget(current.provider, current.baseUrl) : null);
+  let apiKey: string | null;
+  let keyFor: string | null;
+  if (input.apiKey && target) {
+    apiKey = sealSecret(key, input.apiKey);
+    keyFor = target;
+  } else if (input.clearApiKey) {
+    apiKey = null;
+    keyFor = null;
+  } else if (current?.apiKey && (target === null || target === keptFor)) {
+    apiKey = current.apiKey;
+    keyFor = keptFor;
+  } else {
+    apiKey = null;
+    keyFor = null;
+  }
   if (input.provider === 'anthropic' && !apiKey) throw new DomainError(400, 'ai_key_required');
   const value: Stored = {
     provider: input.provider,
@@ -115,6 +145,7 @@ export function saveAiSettings(db: Db, key: Buffer, input: AiSettingsInput): AiS
     model:
       input.model?.trim() || (input.provider === 'anthropic' ? DEFAULT_MODELS.anthropic : null),
     apiKey,
+    keyFor,
   };
   db.insert(settings)
     .values({ key: KEY, value })

@@ -18,6 +18,7 @@ import { log } from '../lib/log';
 import { notDeleted, nowIso } from '../lib/sql';
 import { validate } from '../lib/validate';
 import { relatedToFor } from '../people/related';
+import { entriesInSpaces } from '../entries/service';
 import { listReminders } from '../reminders/service';
 import { getLiveSpace } from '../spaces/service';
 import { type AllDayEvent, buildCalendar } from './ics';
@@ -62,16 +63,31 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
   const today = localToday();
   const inSpaces = (spaceId: string | undefined) =>
     !feed.spaceIds || (!!spaceId && feed.spaceIds.includes(spaceId));
+  /** “ (via X)”, but never the name of a person of a space this feed does not show. */
+  const viaText = (via: { person: { displayName: string; spaceId: string } } | undefined) =>
+    via && inSpaces(via.person.spaceId) ? ` (${t.via} ${via.person.displayName})` : '';
   const events: AllDayEvent[] = [];
+  const reminderList = listReminders(db, { status: 'open' });
 
-  for (const r of listReminders(db, { status: 'open' })) {
+  // A follow-up of a person the feed covers is always in it (it is the user's own calendar).
+  // If it was made from a note filed in a space the feed does not show, only a neutral line
+  // appears: the title is often the start of that note.
+  const noteInFeed = feed.spaceIds
+    ? entriesInSpaces(
+        db,
+        reminderList.flatMap((r) => (r.entryId ? [r.entryId] : [])),
+        feed.spaceIds,
+      )
+    : null;
+  for (const r of reminderList) {
     if (!inSpaces(r.person?.spaceId)) continue;
+    const hideTitle = !!r.entryId && !!noteInFeed && !noteInFeed.has(r.entryId);
     const overdue = r.dueOn < today;
     const who = r.person ? ` – ${r.person.displayName}` : '';
     events.push({
       uid: `reminder-${r.id}@${new URL(origin).host}`,
       date: overdue ? today : r.dueOn,
-      summary: `${overdue ? `${t.overdue}: ` : ''}${r.title}${who}`,
+      summary: `${overdue ? `${t.overdue}: ` : ''}${hideTitle ? t.followUp : r.title}${who}`,
       description: `${t.followUp} · ${r.dueOn}`,
       url: r.person ? `${origin}/people/${r.person.id}` : undefined,
       updatedAt: nowIso(),
@@ -105,7 +121,7 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
         uid: `birthday-${p.id}@${new URL(origin).host}`,
         date,
         yearly: true,
-        summary: `${t.birthday}: ${personDisplayName(p, displayOrder)}${via ? ` (${t.via} ${via.person.displayName})` : ''}`,
+        summary: `${t.birthday}: ${personDisplayName(p, displayOrder)}${viaText(via)}`,
         url: `${origin}/people/${p.id}`,
         updatedAt: p.updatedAt,
       });
@@ -137,7 +153,7 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
         uid: `date-${day.id}@${new URL(origin).host}`,
         date: day.date.startsWith('--') ? `2000${day.date.slice(1)}` : day.date,
         yearly: true,
-        summary: `${personDateLabel(day, locale)}: ${personDisplayName(person, displayOrder)}${via ? ` (${t.via} ${via.person.displayName})` : ''}`,
+        summary: `${personDateLabel(day, locale)}: ${personDisplayName(person, displayOrder)}${viaText(via)}`,
         url: `${origin}/people/${person.id}`,
         updatedAt: day.updatedAt,
       });

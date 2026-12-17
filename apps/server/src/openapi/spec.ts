@@ -619,6 +619,9 @@ export const OPERATIONS: Operation[] = [
   }),
   op('post', '/backup/test', 'Data', 'Test the backup target', { response: 'empty', status: 204 }),
   op('post', '/backup/run', 'Data', 'Back up now', { response: s.backupStatusSchema }),
+  op('post', '/backup/rotation/resume', 'Data', 'Accept a much smaller backup; rotate again', {
+    response: s.backupStatusSchema,
+  }),
   op('get', '/backup/files', 'Data', 'Backups at the target', {
     response: s.backupFileListResponseSchema,
   }),

@@ -1,10 +1,11 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry, Organization, Person, SearchResponse, TrashItem } from '@app/shared';
-import { entries, files, people, relationshipTypes } from '../db/schema';
+import { entries, files, people, relationshipTypes, themes } from '../db/schema';
+import { log } from '../lib/log';
 import { createSignedInApp } from '../test/helpers';
 import { purgeExpired } from './service';
 
@@ -238,6 +239,148 @@ describe('trash', () => {
     expect((await t.request('/api/v1/trash/gossip/x/restore', { method: 'POST' })).status).toBe(
       400,
     );
+  });
+});
+
+describe('emptying the trash after an import into a trashed space', () => {
+  it('purges the space and its people, and removes their files', async () => {
+    const space = await post<{ id: string }>('/spaces', { name: 'Verein' });
+    const p = await person('Ida', 'Beispiel', space.id);
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#468' } })
+      .png()
+      .toBuffer();
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'p.png');
+    await t.json(t.request(`/api/v1/people/${p.id}/photo`, { method: 'PUT', body }));
+
+    // An import into the space (undone again) leaves its history behind.
+    const form = new FormData();
+    form.set(
+      'file',
+      new File(['BEGIN:VCARD\r\nVERSION:3.0\r\nN:Muster;Max;;;\r\nEND:VCARD'], 'max.vcf'),
+    );
+    form.set('options', JSON.stringify({ spaceId: space.id }));
+    const imported = await t.json<{ id: string }>(
+      t.request('/api/v1/contact-imports', { method: 'POST', body: form }),
+      201,
+    );
+    await t.json(t.request(`/api/v1/contact-imports/${imported.id}/undo`, { method: 'POST' }));
+
+    await del(`/people/${p.id}`);
+    await del(`/spaces/${space.id}`);
+    const res = await t.json<{ purged: number; kept: number }>(
+      t.request('/api/v1/trash', { method: 'DELETE' }),
+    );
+    expect(res.kept).toBe(0);
+    expect(await trash()).toEqual([]);
+    expect(t.db.select().from(files).all()).toEqual([]);
+    expect(readdirSync(join(t.dataDir, 'files'))).toHaveLength(0);
+  });
+
+  it('still removes the files of people purged before an item that cannot go', async () => {
+    const p = await person('Fiona');
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#864' } })
+      .png()
+      .toBuffer();
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'p.png');
+    await t.json(t.request(`/api/v1/people/${p.id}/photo`, { method: 'PUT', body }));
+    await del(`/people/${p.id}`);
+    // Something unexpected fails after the person was purged (not a refusal).
+    t.db.run(
+      sql`create trigger fail_tag_purge before delete on tags begin select raise(abort, 'boom'); end`,
+    );
+    const tag = await post<{ id: string }>('/tags', { name: 'weg' });
+    await del(`/tags/${tag.id}`);
+    await t.request('/api/v1/trash', { method: 'DELETE' });
+    expect(readdirSync(join(t.dataDir, 'files'))).toHaveLength(0);
+  });
+});
+
+describe('daily clean-up of leftovers (0.3.7)', () => {
+  const dir = () => join(t.dataDir, 'files');
+  const stored = (
+    name: string,
+    createdAt: string,
+    extra: Partial<typeof files.$inferInsert> = {},
+  ) => {
+    writeFileSync(join(dir(), name), 'x');
+    return t.db
+      .insert(files)
+      .values({ path: name, mime: 'image/jpeg', size: 1, sha256: name, createdAt, ...extra })
+      .returning()
+      .get();
+  };
+
+  it('removes photo files nobody uses, but not new, trashed or used ones', async () => {
+    const old = '2020-01-01T00:00:00.000Z';
+    const orphan = stored('orphan.jpg', old);
+    const fresh = stored('fresh.jpg', new Date().toISOString());
+    const trashed = stored('trashed.jpg', old, {
+      deletedAt: new Date().toISOString(),
+      personId: 'someone',
+    });
+    const used = stored('used.jpg', old);
+    const p = await person('Fiona');
+    t.db.update(people).set({ photoFileId: used.id }).where(eq(people.id, p.id)).run();
+
+    await purgeExpired(t.db, t.dataDir);
+    const left = t.db
+      .select({ id: files.id })
+      .from(files)
+      .all()
+      .map((f) => f.id);
+    expect(left.sort()).toEqual([fresh.id, trashed.id, used.id].sort());
+    expect(existsSync(join(dir(), 'orphan.jpg'))).toBe(false);
+    expect(readdirSync(dir()).sort()).toEqual(['fresh.jpg', 'trashed.jpg', 'used.jpg']);
+    expect(orphan.id).toBeTruthy();
+  });
+
+  it('still cleans up when purging an item fails', async () => {
+    stored('orphan.jpg', '2020-01-01T00:00:00.000Z');
+    t.db.run(
+      sql`create trigger fail_tag_purge before delete on tags begin select raise(abort, 'boom'); end`,
+    );
+    const tag = await post<{ id: string }>('/tags', { name: 'weg' });
+    await del(`/tags/${tag.id}`);
+    await expect(
+      purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
+    ).rejects.toThrow('boom');
+    expect(existsSync(join(dir(), 'orphan.jpg'))).toBe(false);
+  });
+
+  it('a failing clean-up does not hide the error of the purge that failed first', async () => {
+    stored('orphan.jpg', '2020-01-01T00:00:00.000Z');
+    t.db.run(
+      sql`create trigger fail_tag_purge before delete on tags begin select raise(abort, 'purge boom'); end`,
+    );
+    t.db.run(
+      sql`create trigger fail_file_purge before delete on files begin select raise(abort, 'sweep boom'); end`,
+    );
+    const tag = await post<{ id: string }>('/tags', { name: 'weg' });
+    await del(`/tags/${tag.id}`);
+    const logged = vi.spyOn(log, 'error').mockImplementation(() => undefined);
+    await expect(
+      purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
+    ).rejects.toThrow('purge boom');
+    // The clean-up error that was swallowed in favour of it is still in the log.
+    expect(
+      logged.mock.calls.some((c) =>
+        String((c[1] as Error | undefined)?.message).includes('sweep boom'),
+      ),
+    ).toBe(true);
+    logged.mockRestore();
+    // Without a failed purge, a failing clean-up is reported — after the rest was done.
+    t.db
+      .insert(themes)
+      .values({ data: { name: 'weg' }, deletedAt: '2020-01-01T00:00:00.000Z' })
+      .run();
+    t.db.run(sql`drop trigger fail_tag_purge`);
+    t.db.run(sql`delete from tags`);
+    await expect(
+      purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
+    ).rejects.toThrow('sweep boom');
+    expect(t.db.select().from(themes).all()).toEqual([]);
   });
 });
 

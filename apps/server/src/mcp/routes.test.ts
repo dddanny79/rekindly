@@ -129,6 +129,170 @@ describe('MCP server', () => {
     );
   });
 
+  it('a note filed in a space without AI permission never reaches the assistant (0.3.7)', async () => {
+    const { t, read, tom, secret } = await setup();
+    // The note is filed under its first person (Business, not released), Tom is only linked.
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'GEHEIMNISXYZ besprochen',
+          personIds: [secret.id, tom.id],
+        },
+      }),
+      201,
+    );
+    const brief = await call(t, read, 'get_person_briefing', { person_id: tom.id });
+    expect(brief.text).toContain('Tom Berger');
+    expect(brief.text).not.toContain('GEHEIMNISXYZ');
+    expect(brief.text).not.toContain('Last contact');
+    // Found only through the hidden note: not even listed.
+    const found = await call(t, read, 'search_people', { query: 'GEHEIMNISXYZ' });
+    expect(found.text).toContain('No people found');
+    expect(found.text).not.toContain('Tom');
+    // Found by name, the hidden note shows up as no snippet.
+    const byName = await call(t, read, 'search_people', { query: 'Tom' });
+    expect(byName.text).toContain('Tom Berger');
+    expect(byName.text).not.toContain('GEHEIMNISXYZ');
+  });
+
+  it('a note is visible only if its space and all its people are released (0.3.7)', async () => {
+    const { t, read, tom, secret } = await setup();
+    const entry = (json: object) =>
+      t.json(t.request('/api/v1/entries', { method: 'POST', json }), 201);
+    // Filed in Private (Tom first), but it also names Bea of Business: hidden.
+    await entry({ kind: 'call', bodyMd: 'MISCHNOTIZ mit Bea', personIds: [tom.id, secret.id] });
+    const brief = await call(t, read, 'get_person_briefing', { person_id: tom.id });
+    expect(brief.text).not.toContain('MISCHNOTIZ');
+    expect(brief.text).not.toContain('Last contact');
+    expect((await call(t, read, 'search_people', { query: 'MISCHNOTIZ' })).text).toContain(
+      'No people found',
+    );
+  });
+
+  it('hidden notes neither find a person nor hide a visible snippet (0.3.7)', async () => {
+    const { t, read, tom, secret } = await setup();
+    const entry = (json: object) =>
+      t.json(t.request('/api/v1/entries', { method: 'POST', json }), 201);
+    await entry({
+      kind: 'note',
+      bodyMd: 'Krebsdiagnose erhalten',
+      personIds: [secret.id, tom.id],
+      occurredAt: '2026-01-01T10:00:00.000Z',
+    });
+    await entry({
+      kind: 'note',
+      bodyMd: 'Trinkt gern Kaffee am Morgen',
+      personIds: [tom.id],
+      occurredAt: '2026-02-01T10:00:00.000Z',
+    });
+    await entry({
+      kind: 'note',
+      bodyMd: 'Kaffee mit Bea, vertraulich',
+      personIds: [secret.id, tom.id],
+      occurredAt: '2026-03-01T10:00:00.000Z',
+    });
+    const search = async (query: string) => (await call(t, read, 'search_people', { query })).text;
+    // The words of the hidden note do not even tell whether Tom is part of it.
+    expect(await search('Tom Krebsdiagnose')).toContain('No people found');
+    expect(await search('Krebsdiagnose')).toContain('No people found');
+    // A newer hidden note with the same word does not push out the visible one.
+    const coffee = await search('Kaffee');
+    expect(coffee).toContain('Tom Berger');
+    expect(coffee).toContain('Trinkt gern Kaffee');
+    expect(coffee).not.toContain('vertraulich');
+  });
+
+  it('follow-ups made from a hidden note do not show their title (0.3.7)', async () => {
+    const { t, read, secret } = await setup();
+    const due = new Date().toISOString().slice(0, 10);
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'GEHEIMTITEL Bea will kuendigen',
+          personIds: [secret.id],
+          reminder: { dueOn: due },
+        },
+      }),
+      201,
+    );
+    // Bea moves to the released space; the note stays in Business.
+    await t.json(
+      t.request(`/api/v1/people/${secret.id}`, {
+        method: 'PATCH',
+        json: { spaceId: t.privateSpace },
+      }),
+    );
+    const brief = await call(t, read, 'get_person_briefing', { person_id: secret.id });
+    expect(brief.text).toContain('Bea Berger');
+    expect(brief.text).not.toContain('GEHEIMTITEL');
+    const today = await call(t, read, 'get_today', {});
+    expect(today.text).not.toContain('GEHEIMTITEL');
+  });
+
+  it('get_today gives the date of a visible contact only (0.3.7)', async () => {
+    const { t, read, tom, secret } = await setup();
+    await t.json(
+      t.request(`/api/v1/people/${tom.id}`, { method: 'PATCH', json: { contactEveryDays: 7 } }),
+    );
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'x',
+          personIds: [tom.id],
+          occurredAt: '2025-01-05T10:00:00.000Z',
+        },
+      }),
+      201,
+    );
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'y',
+          personIds: [secret.id, tom.id],
+          occurredAt: '2025-02-06T10:00:00.000Z',
+        },
+      }),
+      201,
+    );
+    const today = await call(t, read, 'get_today', {});
+    expect(today.text).toContain('Tom Berger');
+    expect(today.text).toContain('last 2025-01-05');
+    expect(today.text).not.toContain('2025-02-06');
+  });
+
+  it('get_today never says "never" for a person whose only contacts are hidden (0.3.7)', async () => {
+    const { t, read, tom, secret } = await setup();
+    await t.json(
+      t.request(`/api/v1/people/${tom.id}`, { method: 'PATCH', json: { contactEveryDays: 7 } }),
+    );
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'y',
+          personIds: [secret.id, tom.id],
+          occurredAt: '2025-02-06T10:00:00.000Z',
+        },
+      }),
+      201,
+    );
+    const line = (await call(t, read, 'get_today', {})).text
+      .split('\n')
+      .find((l) => l.includes('Tom Berger'))!;
+    expect(line).toContain('every 7 days');
+    expect(line).not.toContain('last');
+    expect(line).not.toContain('never');
+  });
+
   it('“what do I know about Jana?”: search and briefing, only in AI-allowed spaces', async () => {
     const { t, read, jana, secret } = await setup();
     const found = await call(t, read, 'search_people', { query: 'Berger' });

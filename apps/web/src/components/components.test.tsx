@@ -2,8 +2,10 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import '@/i18n';
+import { BreakableText } from '@/components/breakable-text';
 import { Combobox } from '@/components/combobox';
 import { InlineText } from '@/components/inline-edit';
+import { ApiError } from '@/lib/api';
 import { contactHref, formatAddress } from '@/lib/format';
 
 describe('Combobox', () => {
@@ -106,5 +108,49 @@ describe('format', () => {
         country: 'DE',
       }),
     ).toEqual(['Musterstraße 12', '50667 Köln', 'DE']);
+  });
+});
+
+describe('long addresses on a phone', () => {
+  it('break after @ . / and never inside a word', () => {
+    const { container } = render(<BreakableText value="jana.berger@northwind.example.com" />);
+    expect(container.textContent).toBe('jana.berger@northwind.example.com');
+    const html = container.innerHTML;
+    expect(html).toBe('jana.<wbr>berger@<wbr>northwind.<wbr>example.<wbr>com');
+  });
+
+  it('web addresses break after the slashes, too', () => {
+    const { container } = render(<BreakableText value="https://northwind.example.com/de/team" />);
+    expect(container.innerHTML).toBe(
+      'https:/<wbr>/<wbr>northwind.<wbr>example.<wbr>com/<wbr>de/<wbr>team',
+    );
+  });
+
+  it('the website link in inline editing wraps there and not at any letter', () => {
+    render(
+      <InlineText
+        label="Website"
+        value="northwind.example.com"
+        href="https://northwind.example.com"
+        onSave={vi.fn()}
+      />,
+    );
+    const link = screen.getByRole('link');
+    expect(link.className).toContain('break-words');
+    expect(link.className).not.toContain('break-all');
+    expect(link.textContent).toBe('northwind.example.com');
+    expect(link.querySelectorAll('wbr')).toHaveLength(2);
+  });
+});
+
+describe('inline editing', () => {
+  it('says why a save failed and keeps what was typed', async () => {
+    const onSave = vi.fn().mockRejectedValue(new ApiError(400, 'invalid_field_value'));
+    render(<InlineText label="Birthday" value="" onSave={onSave} />);
+    await userEvent.click(screen.getByRole('button'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Birthday' }), 'soon{Enter}');
+    expect(await screen.findByText(/does not fit the field/)).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong/)).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Birthday' })).toHaveValue('soon');
   });
 });

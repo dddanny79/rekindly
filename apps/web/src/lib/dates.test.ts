@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatPartialDate,
   birthdayInput,
   partialDateInput,
   daysUntil,
@@ -31,6 +32,22 @@ describe('dates', () => {
     expect(nextBirthday('1979-10-24', today)).toEqual({ days: 13, turns: 47 });
     expect(nextBirthday('--10-11', today)).toEqual({ days: 0, turns: null });
     expect(nextBirthday('--01-01', today).days).toBe(82);
+  });
+
+  it('shows a month in words, a year alone, a full date medium', () => {
+    expect(formatPartialDate('2023-05', 'en')).toBe('May 2023');
+    expect(formatPartialDate('2023-05', 'de')).toBe('Mai 2023');
+    expect(formatPartialDate('2023-03', 'de')).toBe('März 2023');
+    expect(formatPartialDate('2023', 'en')).toBe('2023');
+    expect(formatPartialDate('2023-05-02', 'en')).toBe('May 2, 2023');
+    expect(formatPartialDate('2023-05-02', 'de')).toBe('02.05.2023');
+  });
+
+  it('abbreviates the month in periods, where two dates share a line', () => {
+    expect(formatPartialDate('2023-09', 'en', true)).toBe('Sep 2023');
+    expect(formatPartialDate('2023-09', 'de', true)).toMatch(/^Sep/);
+    expect(formatPartialDate('2023-05-02', 'en', true)).toBe('May 2, 2023');
+    expect(formatPartialDate('2023', 'en', true)).toBe('2023');
   });
 
   it('parses partial dates', () => {

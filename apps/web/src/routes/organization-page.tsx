@@ -25,11 +25,12 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { LoadError } from '@/components/load-error';
 import { Select } from '@/components/ui/select';
 import { organizationQuery, organizationsApi, organizationsQuery, useWrite } from '@/lib/data';
 import { formatPartialDate } from '@/lib/dates';
 import { ORGANIZATION_KINDS, webDisplay, webHref } from '@/lib/format';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage, isNotFound } from '@/lib/errors';
 import { spaceColor, spaceName } from '@/lib/labels';
 import { useDocumentTitle } from '@/lib/document-title';
 import { useSelectedSpace } from '@/lib/space-selection';
@@ -63,8 +64,8 @@ function Members({ members, former = false }: { members: OrganizationMember[]; f
           </div>
           {(m.startedOn || m.endedOn) && (
             <span className="num shrink-0 text-meta text-muted-foreground">
-              {m.startedOn ? formatPartialDate(m.startedOn, locale) : '…'} –{' '}
-              {m.endedOn ? formatPartialDate(m.endedOn, locale) : t('affiliation.today')}
+              {m.startedOn ? formatPartialDate(m.startedOn, locale, true) : '…'} –{' '}
+              {m.endedOn ? formatPartialDate(m.endedOn, locale, true) : t('affiliation.today')}
             </span>
           )}
         </li>
@@ -123,8 +124,15 @@ function OrganizationView({ organizationId }: { organizationId: string }) {
     return siblings.filter((o) => !below.has(o.id)).map((o) => ({ value: o.id, label: o.name }));
   }, [org, siblings]);
 
-  if (query.isError) return <NotFoundPage />;
-  if (!org) return <p className="text-muted-foreground">{t('common.loading')}</p>;
+  // Only a real 404 means “not found”; a failed refresh keeps the page on screen.
+  if (isNotFound(query.error)) return <NotFoundPage />;
+  if (!org) {
+    return query.isError ? (
+      <LoadError error={query.error} onRetry={() => void query.refetch()} />
+    ) : (
+      <p className="text-muted-foreground">{t('common.loading')}</p>
+    );
+  }
   const space = spaces.find((s) => s.id === org.spaceId);
 
   return (

@@ -1,3 +1,4 @@
+import { BreakableText } from '@/components/breakable-text';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CONTACT_POINT_KINDS, type ContactPoint, type ContactPointKind } from '@app/shared';
@@ -188,14 +189,16 @@ export function ContactPointsSection({
               {href ? (
                 <a
                   href={href}
-                  className="num break-all underline"
+                  className="num break-words underline"
                   target={point.kind === 'url' ? '_blank' : undefined}
                   rel="noreferrer"
                 >
-                  {point.value}
+                  <BreakableText value={point.value} />
                 </a>
               ) : (
-                <span className="num break-all">{point.value}</span>
+                <span className="num break-words">
+                  <BreakableText value={point.value} />
+                </span>
               )}
             </div>
           </SideRow>

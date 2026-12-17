@@ -12,6 +12,7 @@ export const en = {
     removeNamed: 'Remove {{name}}',
     empty: 'empty',
     loading: 'Loading …',
+    tryAgain: 'Try again',
     more: 'More',
     new: 'new',
     optional: 'Optional',
@@ -506,7 +507,7 @@ export const en = {
       'Backups are encrypted with this password before they leave the server. Without it a backup cannot be restored — keep it somewhere else, e.g. in your password manager.',
     mismatch: 'The backup passwords do not match.',
     hour: 'Time',
-    keep: 'Keep backups',
+    retention: 'The newest backup of each of the last 7 days, 4 weeks and 6 months is kept.',
     saved: 'Saved.',
     test: 'Test connection',
     testing: 'Testing …',
@@ -522,6 +523,16 @@ export const en = {
     restored: 'Restored. You can now use the instance as before.',
     warningFailed: 'The automatic backup failed ({{date}}).',
     warningStale: 'The last backup is more than three days old ({{date}}).',
+    warningPaused:
+      'The newest backup is much smaller than the one before ({{date}}). Older backups are kept until you confirm.',
+    pausedConfirm: 'The smaller size is right',
+    fromThisServer: 'From this server',
+    fromOtherServer: 'From another server',
+    unverified:
+      'The latest backup is at the target, but its size could not be checked, so no old backups were cleaned up.',
+    rotationFailed: 'Old backups could not be removed from the target; the new backup is safe.',
+    legacyKeep:
+      'Your earlier setting to keep the newest {{count}} backups still applies, next to 7 days, 4 weeks and 6 months, until you save these settings again. After saving, only 7 days, 4 weeks and 6 months are kept.',
     warningLink: 'Check backup settings',
   },
   import: {
@@ -697,6 +708,10 @@ export const en = {
     modelHint: 'As the server lists it, e.g. qwen3-8b, llama3.1, gpt-4.1-mini.',
     apiKey: 'API key',
     apiKeyOptional: 'API key (not needed for LM Studio and Ollama)',
+    keyNotKept:
+      'The saved key is only used for the provider and server it was entered for. Enter the key again for this provider and server.',
+    keyKeptIfSame:
+      'A key is saved. It is used again only if you choose the same provider and server as before; otherwise enter the key again.',
     testOk: 'Connection works. Answer: {{reply}}',
     statusLocal: 'Local model at {{target}}: data stays in your network.',
     statusCloud: 'Cloud: data of released spaces goes to {{target}}.',
@@ -1327,6 +1342,8 @@ export const en = {
     invalid_export: 'This is not a complete export file of this app.',
     export_too_new: 'This export is from a newer version. Update the app first.',
     not_empty: 'Import only works in an instance without people, organizations or entries.',
+    restore_in_progress: 'A restore is already running. Wait until it is finished.',
+    backup_too_large: 'This backup unpacks to more data than the app can restore.',
     wrong_passphrase: 'The backup password is wrong.',
     backup_passphrase_required: 'Set a backup password (at least 8 characters).',
     backup_target_required: 'Fill in the backup target completely (incl. password or secret key).',
