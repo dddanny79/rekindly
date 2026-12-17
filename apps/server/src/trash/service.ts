@@ -602,13 +602,17 @@ export async function purgeTrash(db: Db, dataDir: string, before?: string) {
 /** The daily job: purge everything older than the retention period. */
 export async function purgeExpired(db: Db, dataDir: string, now = new Date()) {
   const before = new Date(now.getTime() - TRASH_RETENTION_DAYS * DAY).toISOString();
+  let result;
   try {
-    const result = await purgeTrash(db, dataDir, before);
-    return { ...result, purged: result.purged + purgeDeletedThemes(db, before) };
-  } finally {
+    result = await purgeTrash(db, dataDir, before);
+  } catch (error) {
     // Also when a purge failed: what older versions or a crash left behind goes anyway.
-    await sweepLeftovers(db, dataDir, now);
+    // A failure of the clean-up must not hide the purge error that came first.
+    await sweepLeftovers(db, dataDir, now).catch(() => undefined);
+    throw error;
   }
+  await sweepLeftovers(db, dataDir, now);
+  return { ...result, purged: result.purged + purgeDeletedThemes(db, before) };
 }
 
 /** Photo files younger than this may still belong to an upload in progress. */

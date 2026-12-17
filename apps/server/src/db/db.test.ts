@@ -42,6 +42,49 @@ describe('database', () => {
     expect(readFileSync(join(dir, 'app.sqlite')).includes('Zzqdeleted')).toBe(false);
   });
 
+  it('a word removed from the search index does not stay in the file (0.3.7)', () => {
+    const { sqlite } = open();
+    const insert = sqlite.prepare(
+      'insert into search_index (rowid, name, details, notes) values (?, ?, ?, ?)',
+    );
+    insert.run(9001, 'zzqfts word', '', '');
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    sqlite.prepare('delete from search_index where rowid = ?').run(9001);
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    sqlite.close();
+    expect(readFileSync(join(dir, 'app.sqlite')).includes('zzqfts')).toBe(false);
+  });
+
+  it('words already left behind by an earlier version are removed once, at the next start', () => {
+    // An index as an older version left it: secure-delete never switched on.
+    const old = createDb(dir);
+    runMigrations(old.db, MIGRATIONS_DIR);
+    // Recreated the way migration 0004 made it, i.e. without the option.
+    const { sql: create } = old.sqlite
+      .prepare(`select sql from sqlite_master where name = 'search_index'`)
+      .get() as { sql: string };
+    old.sqlite.exec('drop table search_index');
+    old.sqlite.exec(create);
+    old.sqlite
+      .prepare('insert into search_index (rowid, name, details, notes) values (?, ?, ?, ?)')
+      .run(9002, 'zzqold word', '', '');
+    old.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    old.sqlite.prepare('delete from search_index where rowid = ?').run(9002);
+    old.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    expect(readFileSync(join(dir, 'app.sqlite')).includes('zzqold')).toBe(true);
+    old.sqlite.close();
+
+    const next = createDb(dir);
+    runMigrations(next.db, MIGRATIONS_DIR);
+    next.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    // The option is stored in the index itself: later starts do not optimize again.
+    expect(
+      next.sqlite.prepare(`select v from search_index_config where k = 'secure-delete'`).get(),
+    ).toEqual({ v: 1 });
+    next.sqlite.close();
+    expect(readFileSync(join(dir, 'app.sqlite')).includes('zzqold')).toBe(false);
+  });
+
   it('creates all tables from the data model, including the FTS index', () => {
     const { db, sqlite } = open();
     const names = db

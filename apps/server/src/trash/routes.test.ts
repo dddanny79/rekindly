@@ -347,6 +347,27 @@ describe('daily clean-up of leftovers (0.3.7)', () => {
     ).rejects.toThrow('boom');
     expect(existsSync(join(dir(), 'orphan.jpg'))).toBe(false);
   });
+
+  it('a failing clean-up does not hide the error of the purge that failed first', async () => {
+    stored('orphan.jpg', '2020-01-01T00:00:00.000Z');
+    t.db.run(
+      sql`create trigger fail_tag_purge before delete on tags begin select raise(abort, 'purge boom'); end`,
+    );
+    t.db.run(
+      sql`create trigger fail_file_purge before delete on files begin select raise(abort, 'sweep boom'); end`,
+    );
+    const tag = await post<{ id: string }>('/tags', { name: 'weg' });
+    await del(`/tags/${tag.id}`);
+    await expect(
+      purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
+    ).rejects.toThrow('purge boom');
+    // Without a failed purge, a failing clean-up is reported.
+    t.db.run(sql`drop trigger fail_tag_purge`);
+    t.db.run(sql`delete from tags`);
+    await expect(
+      purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
+    ).rejects.toThrow('sweep boom');
+  });
 });
 
 describe('photos in the trash (0.3.6)', () => {

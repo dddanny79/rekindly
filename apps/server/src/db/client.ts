@@ -64,6 +64,7 @@ export function runMigrations(
     (m) => applied === undefined || applied < m.folderMillis,
   ).length;
   if (pending === 0) {
+    forgetDeletedSearchWords(sqlite);
     // A previous update was refused for broken references. Its migrations are committed,
     // so the database counts as up to date; only the marker keeps it refused until fixed.
     const marker = Number(sqlite.pragma('user_version', { simple: true }));
@@ -100,7 +101,26 @@ export function runMigrations(
     sqlite.pragma('foreign_keys = ON');
   }
   sqlite.pragma(`user_version = ${UPDATE_CHECKED}`);
+  forgetDeletedSearchWords(sqlite);
   return { applied: pending, backup };
+}
+
+/**
+ * The search index keeps the words of a removed document in its old segments until they
+ * are merged away. Its own `secure-delete` option removes them on delete; it is stored in
+ * the index, so it is set once per index (a rebuilt index sets it again). The first time,
+ * `optimize` also merges away what earlier versions left behind (with the file's
+ * `secure_delete`, the freed pages are overwritten).
+ */
+function forgetDeletedSearchWords(sqlite: Database.Database) {
+  const table = sqlite.prepare(`select 1 from sqlite_master where name = 'search_index'`).get();
+  if (!table) return;
+  const set = sqlite
+    .prepare(`select v from search_index_config where k = 'secure-delete'`)
+    .get() as { v: number } | undefined;
+  if (set?.v === 1) return;
+  sqlite.exec(`insert into search_index(search_index, rank) values('secure-delete', 1)`);
+  sqlite.exec(`insert into search_index(search_index) values('optimize')`);
 }
 
 /**

@@ -13,7 +13,8 @@ breaking changes (always with a migration path for your data).
   A content-free marker stays, so a phone that was offline still learns that the card
   is gone. The daily clean-up also empties what earlier versions left behind.
 - **Purging also removes what an import filled in on that person** (nickname, birthday,
-  note …), and the daily clean-up removes photo files that no person uses. Deleted
+  note …), and the daily clean-up removes photo files that no person uses (also those earlier
+  merges and purges left behind), for good. Deleted
   text is overwritten in the database file instead of staying in free pages.
 - **Emptying the trash works after a space with an import history was in it.** Before,
   it failed with an error every time, and the photos of purged people stayed on disk.
