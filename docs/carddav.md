@@ -106,7 +106,7 @@ Endpoint: `GET /ics/<secret>.ics` (iCalendar, all-day events).
   or archived); cards of other spaces never show up, not even by name. A new card
   from a device never replaces a card of another space.
 - When a person is deleted for good (emptied from the trash, or after 30 days), only a
-  content-free tombstone stays in the sync data: the card's name and change number,
+  content-free tombstone stays in the sync data: the card's file name (UID) and change number,
   without any text. Devices that were offline still learn that the card is gone.
   Lines a device sent that the app has no field for are deleted with the person.
 - Sync tokens carry an id of the instance. After a restore onto a new instance a

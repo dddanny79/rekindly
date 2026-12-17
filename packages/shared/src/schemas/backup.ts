@@ -92,6 +92,8 @@ export const backupFileSchema = z.object({
   name: z.string(),
   size: z.number().int(),
   modified: isoDateTimeSchema.nullable(),
+  /** Only set when backups of several servers are in the folder: made by this server? */
+  thisServer: z.boolean().nullable().default(null),
 });
 export type BackupFile = z.infer<typeof backupFileSchema>;
 

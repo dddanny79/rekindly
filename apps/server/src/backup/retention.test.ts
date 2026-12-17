@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   backupInstance,
   backupsToDelete,
+  fromThisInstance,
   KEEP_DAILY,
   KEEP_MONTHLY,
   KEEP_WEEKLY,
@@ -101,11 +102,26 @@ describe('instance ids in backup names (0.3.10)', () => {
     expect(ourBackupTime(mine)).toEqual(new Date('2026-12-01T03:00:00Z'));
   });
 
-  it('owns its own files, and old names only while no other instance is in the folder', () => {
+  it('owns its own files, and old names only with seven own days and no other instance', () => {
     const files = (names: string[]) => names.map((name) => ({ name }));
-    expect(ownBackups(files([mine, old]), id).map((f) => f.name)).toEqual([mine, old]);
-    expect(ownBackups(files([mine, old, other]), id).map((f) => f.name)).toEqual([mine]);
+    const ownDays = Array.from(
+      { length: 7 },
+      (_, i) => `rekindly-2026-12-0${i + 1}T03-00-00Z-${id}.backup`,
+    );
+    // One own day: the old name is not ours yet.
+    expect(ownBackups(files([mine, old]), id).map((f) => f.name)).toEqual([mine]);
+    // Seven own days: it is.
+    expect(ownBackups(files([...ownDays, old]), id).map((f) => f.name)).toEqual([...ownDays, old]);
+    // Seven own days, but another instance in the folder: it is not.
+    expect(ownBackups(files([...ownDays, old, other]), id).map((f) => f.name)).toEqual(ownDays);
     expect(ownBackups(files([other]), id)).toEqual([]);
+  });
+
+  it('marks the backups of this instance only when several instances are listed', () => {
+    const mark = fromThisInstance([{ name: mine }, { name: old }, { name: other }], id);
+    expect([mark(mine), mark(old), mark(other)]).toEqual([true, null, false]);
+    const alone = fromThisInstance([{ name: mine }, { name: old }], id);
+    expect([alone(mine), alone(old)]).toEqual([null, null]);
   });
 
   it('never deletes what is protected, whatever its time stamp says; keeps the newest N', () => {

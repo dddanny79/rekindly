@@ -5,7 +5,7 @@ import { validate } from '../lib/validate';
 import {
   backupSettings,
   type BackupContext,
-  listBackups,
+  listBackupFiles,
   restoreFromTarget,
   resumeRotation,
   runBackup,
@@ -29,7 +29,7 @@ export function backupConfigRoutes({ db, config, secretKey }: Deps) {
       .post('/run', async (c) => c.json(await runBackup(ctx())))
       // After a much smaller backup older ones are kept; this says the smaller size is right.
       .post('/rotation/resume', (c) => c.json(resumeRotation(db)))
-      .get('/files', async (c) => c.json({ files: await listBackups(ctx()) }))
+      .get('/files', async (c) => c.json({ files: await listBackupFiles(ctx()) }))
       .post('/restore', validate('json', restoreBackupRequestSchema), async (c) => {
         const { name, passphrase } = c.req.valid('json');
         return c.json({ imported: await restoreFromTarget(ctx(), name, passphrase) });

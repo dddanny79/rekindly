@@ -7,7 +7,7 @@ import { log } from '../lib/log';
 import { nowIso } from '../lib/sql';
 import { decryptBackup, encryptBackup, MAX_UNPACKED_BYTES, openSecret, sealSecret } from './crypto';
 import { davInstance } from '../dav/sync-token';
-import { backupsToDelete, ourBackupTime, ownBackups } from './retention';
+import { backupsToDelete, fromThisInstance, ourBackupTime, ownBackups } from './retention';
 import { exportAll, importAll, isEmpty } from './service';
 import {
   BACKUP_PREFIX,
@@ -28,7 +28,11 @@ interface StoredConfig {
   enabled: boolean;
   kind: 'webdav' | 's3';
   hour: number;
-  /** Not used since 0.3.10 (see `retention.ts`); kept so older settings still read. */
+  /**
+   * Not used since 0.3.10 (see `retention.ts`), but always stored as a number so that an
+   * older version after a downgrade does not read a missing value as "keep nothing". A
+   * value above the old default of 14 is still honoured until the settings are saved.
+   */
   keep?: number;
   webdav?: { url: string; username: string; password: string };
   s3?: {
@@ -41,6 +45,9 @@ interface StoredConfig {
   };
   passphrase: string;
 }
+
+/** What older versions kept, and what they assume when no number is stored. */
+const DEFAULT_KEEP = 14;
 
 export interface BackupContext {
   db: Db;
@@ -112,7 +119,7 @@ export function backupSettings(db: Db): BackupSettings {
     hasPassphrase: !!stored?.passphrase,
     // Before 0.3.10 the number of backups to keep could be set; above the old default of 14
     // it still counts (next to 7/4/6) until the settings are saved again.
-    legacyKeep: stored?.keep && stored.keep > 14 ? stored.keep : null,
+    legacyKeep: stored?.keep && stored.keep > DEFAULT_KEEP ? stored.keep : null,
     status: readStatus(db),
   };
 }
@@ -133,6 +140,9 @@ export function saveBackupSettings(ctx: BackupContext, input: BackupConfigInput)
     kind: input.kind,
     hour: input.hour,
     passphrase,
+    // Always a number: an older version after a downgrade then keeps its default of 14
+    // instead of treating the missing value as "keep nothing".
+    keep: DEFAULT_KEEP,
   };
   if (input.kind === 'webdav') {
     const w = input.webdav;
@@ -161,11 +171,22 @@ export function saveBackupSettings(ctx: BackupContext, input: BackupConfigInput)
   return backupSettings(ctx.db);
 }
 
+/** An address in one spelling: lower-case host, no default port, no trailing slash. */
+function normalisedAddress(value: string | undefined): string {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return value.trim();
+  }
+}
+
 /** Where the backups go (without the credentials). */
 const targetId = (config: StoredConfig) =>
   config.kind === 'webdav'
-    ? `webdav ${config.webdav?.url}`
-    : `s3 ${config.s3?.endpoint} ${config.s3?.bucket} ${config.s3?.prefix}`;
+    ? `webdav ${normalisedAddress(config.webdav?.url)}`
+    : `s3 ${normalisedAddress(config.s3?.endpoint)} ${config.s3?.bucket} ${(config.s3?.prefix ?? '').replace(/^\/+|\/+$/g, '')}`;
 
 function open(ctx: BackupContext, sealed: string): string {
   const value = openSecret(ctx.key, sealed);
@@ -230,6 +251,8 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
   let target: BackupTarget | undefined;
   try {
     target = targetOf(ctx, config);
+    if (config.keep === undefined)
+      writeSetting(ctx.db, CONFIG_KEY, { ...config, keep: DEFAULT_KEEP });
     const passphrase = open(ctx, config.passphrase);
     const json = JSON.stringify(await exportAll(ctx.db, ctx.dataDir));
     if (Buffer.byteLength(json) > (ctx.maxUnpackedBytes ?? MAX_UNPACKED_BYTES)) {
@@ -249,12 +272,16 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
     }
     const existing = await target.list();
     const arrived = existing.find((f) => f.name === name);
-    if (arrived?.size !== file.length) {
+    // Only a file that is clearly *smaller* than what was sent is a broken upload and goes.
+    // A missing, zero or different-but-not-smaller size may be a listing that lags behind
+    // (or a target that reports no sizes): keep the file, don't rotate, say so.
+    if (arrived && arrived.size > 0 && arrived.size < file.length) {
       await target.remove(name).catch(() => undefined);
       throw new TargetError(
         'The backup was uploaded but is not at the target in full. Older backups were kept.',
       );
     }
+    const verified = arrived?.size === file.length;
 
     // From here the backup is safe at the target; what follows only tidies up.
     const mine = ownBackups(existing, instance);
@@ -270,9 +297,12 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
       reference >= SHRINK_MIN_REFERENCE &&
       file.length < reference * SHRINK_FACTOR;
     let rotationError: string | null = null;
-    if (!shrunk && !isEmpty(ctx.db)) {
+    if (!verified) {
+      rotationError =
+        'The backup is at the target, but its size could not be checked, so old backups were kept.';
+    } else if (!shrunk && !isEmpty(ctx.db)) {
       const stored = readSetting<StoredConfig>(ctx.db, CONFIG_KEY);
-      const keepNewest = stored?.keep && stored.keep > 14 ? stored.keep : 0;
+      const keepNewest = stored?.keep && stored.keep > DEFAULT_KEEP ? stored.keep : 0;
       try {
         const doomed = backupsToDelete(
           mine.map((f) => f.name),
@@ -339,6 +369,13 @@ export async function listBackups(ctx: BackupContext): Promise<RemoteFile[]> {
   } catch (error) {
     throw new DomainError(502, 'backup_target_failed', targetMessage(error));
   }
+}
+
+/** The list for the restore dialog: with a mark which backups are from this server. */
+export async function listBackupFiles(ctx: BackupContext) {
+  const files = await listBackups(ctx);
+  const own = fromThisInstance(files, davInstance(ctx.db));
+  return files.map((f) => ({ ...f, thisServer: own(f.name) }));
 }
 
 /** Restores a backup from the target into this (empty) instance. */

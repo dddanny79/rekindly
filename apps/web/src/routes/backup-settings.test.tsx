@@ -1,5 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackupSettings } from '@app/shared';
 import i18n from '@/i18n';
@@ -71,5 +72,40 @@ describe('backup settings', () => {
     expect(await screen.findByText(/The newest backup of each of the last 7 days/)).toBeVisible();
     expect(screen.queryByText(/still applies/)).not.toBeInTheDocument();
     expect(screen.queryByText(/much smaller/)).not.toBeInTheDocument();
+  });
+
+  it('marks which backups are from this server when several servers share the folder', async () => {
+    mockApi(SIGNED_IN, {
+      'GET /api/v1/backup': () => Response.json(settings()),
+      'GET /api/v1/backup/files': () =>
+        Response.json({
+          files: [
+            {
+              name: 'rekindly-a.backup',
+              size: 4096,
+              modified: '2026-12-16T03:00:00.000Z',
+              thisServer: true,
+            },
+            {
+              name: 'rekindly-b.backup',
+              size: 4096,
+              modified: '2026-12-15T03:00:00.000Z',
+              thisServer: false,
+            },
+            {
+              name: 'rekindly-c.backup',
+              size: 4096,
+              modified: '2026-12-14T03:00:00.000Z',
+              thisServer: null,
+            },
+          ],
+        }),
+    });
+    open();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show backups at the target' }),
+    );
+    expect(await screen.findByText(/From this server/)).toBeInTheDocument();
+    expect(screen.getAllByText(/From another server/)).toHaveLength(1);
   });
 });

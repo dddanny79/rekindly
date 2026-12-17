@@ -23,7 +23,6 @@ breaking changes (always with a migration path for your data).
   it said the file was invalid.
 - **An update that left broken references stays refused.** Before, only the first start
   stopped with the message; a restart then ran on the broken data.
-
 - **The AI sees only notes of released spaces.** A note reaches the AI provider or MCP
   only if its own space and the spaces of all the people linked to it are “AI allowed”.
   Nothing of any other note is sent (briefing, last contact, search hits and excerpts,
@@ -44,19 +43,13 @@ breaking changes (always with a migration path for your data).
   smaller than the last good one nothing is deleted and Today says so (one button
   confirms). New backup files carry the instance's id, so instances sharing a folder do
   not delete each other's backups; only the app's own files are ever deleted. An empty
-  instance makes no scheduled backup. The “Keep backups” setting is gone.
+  instance makes no scheduled backup. The “Keep backups” setting is gone. Old file names
+  without an id are only deleted once this instance has seven days of its own backups and
+  no other instance's files are in the folder. A copied `/data` folder has the same id:
+  give it its own backup folder.
 - **Restoring is safer:** never two at once; the instance must still be empty when the data
   is written; a failed restore removes only the photos it wrote itself and never touches
   existing files; a backup may not unpack to more than 512 MiB.
-
-### Changed
-
-- **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
-  details and in the people list column. Periods (jobs, organization members) use the
-  short month: “Sep 2023 – Dec 2, 2024”.
-
-### Fixed (small things)
-
 - **Long e-mail and web addresses wrap at `@`, `.` and `/`** on the phone instead of
   in the middle of a word.
 - **A failed refresh no longer turns a person or organization page into “Page not
@@ -69,6 +62,12 @@ breaking changes (always with a migration path for your data).
   suffix (“Jana (Jani) Berger”, “(Jani)”).
 - Editing an organization link with a full date in English no longer reports the date
   as invalid.
+
+### Changed
+
+- **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
+  details and in the people list column. Periods (jobs, organization members) use the
+  short month: “Sep 2023 – Dec 2, 2024”.
 
 ### Under the hood
 

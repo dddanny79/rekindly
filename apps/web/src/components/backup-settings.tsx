@@ -135,6 +135,12 @@ function RemoteBackups() {
                     {' '}
                     · {Math.max(1, Math.round(f.size / 1024))} KB
                   </span>
+                  {f.thisServer !== null && (
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · {t(f.thisServer ? 'backup.fromThisServer' : 'backup.fromOtherServer')}
+                    </span>
+                  )}
                 </span>
                 {status?.empty && !done && (
                   <Button size="xs" variant="secondary" onClick={() => setChosen(f.name)}>

@@ -13,9 +13,17 @@ type App = Awaited<ReturnType<typeof createSignedInApp>>;
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((fn) => fn()));
 
+/** The instance id of every test app, so that fixtures can carry "their" backups' names. */
+const TEST_ID = '0123456789ab';
+
 async function app() {
   const t = await createSignedInApp();
   cleanups.push(() => t.cleanup());
+  t.db
+    .insert(settingsTable)
+    .values({ key: 'dav.instance', value: TEST_ID })
+    .onConflictDoNothing()
+    .run();
   return t;
 }
 
@@ -42,6 +50,8 @@ async function webdavServer() {
     put: null as null | ((data: Buffer) => { store: Buffer | null; status: number }),
     /** The next n listings fail with HTTP 503. */
     listFailures: 0,
+    /** List every file with size 0 (a file still being written). */
+    listSizeZero: false,
     /** Status for DELETE (the file stays) instead of 204. */
     deleteStatus: null as number | null,
   };
@@ -69,7 +79,7 @@ async function webdavServer() {
       }
       const items = [...files].map(
         ([n, d]) =>
-          `<d:response><d:href>/dav/backups/${encodeURIComponent(n)}</d:href><d:propstat><d:prop><d:getcontentlength>${d.length}</d:getcontentlength><d:getlastmodified>Mon, 12 Oct 2026 01:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>`,
+          `<d:response><d:href>/dav/backups/${encodeURIComponent(n)}</d:href><d:propstat><d:prop><d:getcontentlength>${hooks.listSizeZero ? 0 : d.length}</d:getcontentlength><d:getlastmodified>Mon, 12 Oct 2026 01:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>`,
       );
       res
         .writeHead(207, { 'content-type': 'application/xml' })
@@ -172,15 +182,21 @@ describe('automatic backups', () => {
     expect(JSON.stringify(settings)).not.toContain('secret');
     expect((await source.request('/api/v1/backup/test', { method: 'POST' })).status).toBe(204);
 
-    // Old backups at the target, some named before the rename: the new one joins them and
-    // what falls out of the 7 daily / 4 weekly / 6 monthly rule goes (see retention.test.ts).
-    // A file that is not one of our backups stays.
+    // Old backups at the target, some named before the rename or before instance ids: the
+    // new one joins them. This server already has six days of its own, so with today's it
+    // has seven and the old names count as its own, too; what falls out of the 7 daily /
+    // 4 weekly / 6 monthly rule goes (details in retention.test.ts). A file that is not one
+    // of our backups stays.
     const old = Array.from(
       { length: 12 },
       (_, i) =>
         `${i % 2 ? 'personengedaechtnis' : 'rekindly'}-2025-01-${String(i + 1).padStart(2, '0')}T03-00-00Z.backup`,
     );
-    old.forEach((name) => dav.files.set(name, Buffer.from('old')));
+    const own = Array.from(
+      { length: 6 },
+      (_, i) => `rekindly-2025-01-${13 + i}T03-00-00Z-${TEST_ID}.backup`,
+    );
+    [...old, ...own].forEach((name) => dav.files.set(name, Buffer.from('old')));
     dav.files.set('rekindly-connection-test.txt', Buffer.from('keep me'));
     const status = await source.json<BackupStatus>(
       source.request('/api/v1/backup/run', { method: 'POST' }),
@@ -189,11 +205,12 @@ describe('automatic backups', () => {
     expect(status.lastFile).toMatch(
       /^rekindly-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{12}\.backup$/,
     );
-    // Of the twelve old ones: the newest seven days (Jan 7–12), and Jan 5, the newest of
-    // the week before. Jan 1–4 and Jan 6 are in no period worth keeping.
-    expect([...dav.files.keys()].sort()).toEqual(
-      [status.lastFile!, 'rekindly-connection-test.txt', old[4]!, ...old.slice(6)].sort(),
-    );
+    const left = new Set(dav.files.keys());
+    expect(left.has(status.lastFile!)).toBe(true);
+    expect(left.has('rekindly-connection-test.txt')).toBe(true);
+    expect(own.every((name) => left.has(name))).toBe(true);
+    // The oldest old names are in no period worth keeping.
+    expect(old.slice(0, 4).some((name) => left.has(name))).toBe(false);
     const file = dav.files.get(status.lastFile!)!;
     expect(isBackupFile(file)).toBe(true);
     expect(file.includes(Buffer.from('Geheim'))).toBe(false);
@@ -318,7 +335,7 @@ describe('rotation stops after a much smaller backup (0.3.10)', () => {
     webdav: { url, username: 'backup', password: 'secret' },
   });
   const daysAgo = (n: number) =>
-    `rekindly-${new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)}T03-00-00Z.backup`;
+    `rekindly-${new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)}T03-00-00Z-${TEST_ID}.backup`;
   /** Backups of a fictional big instance: 200 KB each, one per day for the last 30 days. */
   const bigHistory = (dav: { files: Map<string, Buffer> }) =>
     Array.from({ length: 30 }, (_, i) => dav.files.set(daysAgo(i + 1), Buffer.alloc(200_000, 1)));
@@ -344,7 +361,7 @@ describe('rotation stops after a much smaller backup (0.3.10)', () => {
       const data = dav.files.get(name)!;
       dav.files.delete(name);
       const at = new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
-      dav.files.set(`rekindly-${at.replace(/:/g, '-')}.backup`, data);
+      dav.files.set(`rekindly-${at.replace(/:/g, '-')}-${TEST_ID}.backup`, data);
     };
     older(status.lastFile!, 120);
     // The next run is small again: compared with the size from before, still paused.
@@ -400,7 +417,8 @@ describe('rotation never loses good backups (0.3.10)', () => {
       .replace(/\.\d+Z$/, 'Z')
       .replace(/:/g, '-')
       .replace(/T\d\d-\d\d-\d\d/, 'T03-00-00');
-  const plain = (daysBack: number) => `rekindly-${stamp(daysBack)}.backup`;
+  const plain = (daysBack: number) => `rekindly-${stamp(daysBack)}-${TEST_ID}.backup`;
+  const legacy = (daysBack: number) => `rekindly-${stamp(daysBack)}.backup`;
   const withId = (daysBack: number, id: string) => `rekindly-${stamp(daysBack)}-${id}.backup`;
   const history = (
     dav: { files: Map<string, Buffer> },
@@ -498,18 +516,19 @@ describe('rotation never loses good backups (0.3.10)', () => {
     expect([...foreign].every((name) => dav.files.has(name))).toBe(true);
 
     // Old names without an id are left alone as soon as another instance is in the folder.
-    dav.files.set(plain(40), Buffer.alloc(10));
-    dav.files.set(plain(41), Buffer.alloc(10));
+    dav.files.set(legacy(40), Buffer.alloc(10));
+    dav.files.set(legacy(41), Buffer.alloc(10));
     await run(t);
-    expect(dav.files.has(plain(40))).toBe(true);
-    expect(dav.files.has(plain(41))).toBe(true);
+    expect(dav.files.has(legacy(40))).toBe(true);
+    expect(dav.files.has(legacy(41))).toBe(true);
   });
 
-  it('B3/B5: old names without an id still rotate when only this instance uses the folder', async () => {
+  it('B3/B5: old names without an id rotate once this instance has its own days and nobody else uses the folder', async () => {
     const dav = await webdavServer();
     const t = await filled();
     await configure(t, webdav(dav.url));
-    history(dav, plain, 40, 10);
+    history(dav, legacy, 40, 10);
+    history(dav, plain, 7, 10);
     const before = dav.files.size;
     expect((await run(t)).lastError).toBeNull();
     expect(dav.files.size).toBeLessThan(before);
@@ -609,6 +628,138 @@ describe('rotation never loses good backups (0.3.10)', () => {
     });
     expect(status.lastError).toMatch(/too large|too big/i);
     expect([...dav.files.keys()]).toEqual([]);
+  });
+});
+
+describe('last backup fixes (0.3.10)', () => {
+  const webdav = (url: string) => ({
+    kind: 'webdav',
+    webdav: { url, username: 'backup', password: 'secret' },
+  });
+  const stamp = (daysBack: number) =>
+    new Date(Date.now() - daysBack * 86_400_000)
+      .toISOString()
+      .replace(/\.\d+Z$/, 'Z')
+      .replace(/:/g, '-')
+      .replace(/T\d\d-\d\d-\d\d/, 'T03-00-00');
+  const plain = (n: number) => `rekindly-${stamp(n)}.backup`;
+  const withId = (n: number, id: string) => `rekindly-${stamp(n)}-${id}.backup`;
+  const run = (t: App) => t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+  const storedConfig = (t: App) =>
+    t.db.select().from(settingsTable).where(eq(settingsTable.key, 'backup.config')).get()!
+      .value as { keep?: number };
+
+  it('R1: a number to keep is always stored, so an older version after a downgrade keeps its default', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    expect(storedConfig(t).keep).toBe(14);
+
+    // Settings saved by this branch before the number was written: made up for on the next run.
+    const row = t.db
+      .select()
+      .from(settingsTable)
+      .where(eq(settingsTable.key, 'backup.config'))
+      .get()!;
+    const without = { ...(row.value as { keep?: number }) };
+    delete without.keep;
+    t.db
+      .update(settingsTable)
+      .set({ value: without })
+      .where(eq(settingsTable.key, 'backup.config'))
+      .run();
+    expect(storedConfig(t).keep).toBeUndefined();
+    await run(t);
+    expect(storedConfig(t).keep).toBe(14);
+
+    // A "keep 30" from before stays what it is until saved again, then it is 14.
+    t.db
+      .update(settingsTable)
+      .set({ value: { ...(row.value as object), keep: 30 } })
+      .where(eq(settingsTable.key, 'backup.config'))
+      .run();
+    await run(t);
+    expect(storedConfig(t).keep).toBe(30);
+    await configure(t, webdav(dav.url));
+    expect(storedConfig(t).keep).toBe(14);
+  });
+
+  it('R2: old names without an id wait until this instance has seven daily backups of its own', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    // Seven days of old names, five days of own backups; this run adds today's: six days.
+    Array.from({ length: 7 }, (_, i) => dav.files.set(plain(i + 20), Buffer.alloc(10, 1)));
+    Array.from({ length: 5 }, (_, i) => dav.files.set(withId(i + 1, mine), Buffer.alloc(10, 1)));
+    const oldNames = [...dav.files.keys()].filter((n) => !n.includes(mine));
+    await run(t);
+    expect(oldNames.every((n) => dav.files.has(n))).toBe(true);
+    // Two more own days: seven or more, now the old names are rotated.
+    dav.files.set(withId(6, mine), Buffer.alloc(10, 1));
+    dav.files.set(withId(7, mine), Buffer.alloc(10, 1));
+    await run(t);
+    expect(oldNames.some((n) => !dav.files.has(n))).toBe(true);
+  });
+
+  it('R3: a file that shows no size (yet) is kept, nothing is rotated, and it is reported', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    Array.from({ length: 30 }, (_, i) => dav.files.set(withId(i + 1, mine), Buffer.alloc(10, 1)));
+    const before = dav.files.size;
+    // The server lists the file without a size (it is still being written).
+    const real = dav.hooks.put;
+    expect(real).toBeNull();
+    dav.hooks.listSizeZero = true;
+    const status = await run(t);
+    expect(status.lastError).toBeNull();
+    expect(status.rotationError).toMatch(/size|verify/i);
+    expect(dav.files.size).toBe(before + 1);
+    expect(dav.files.has(status.lastFile!)).toBe(true);
+
+    // A piece that is clearly smaller than what was sent is removed, as before. (The file
+    // above moves to another name first: two runs in one second would share one.)
+    dav.files.set(withId(31, mine), dav.files.get(status.lastFile!)!);
+    dav.files.delete(status.lastFile!);
+    dav.hooks.listSizeZero = false;
+    dav.hooks.put = (data) => ({ store: data.subarray(0, 100), status: 201 });
+    expect((await run(t)).lastError).toBeTruthy();
+    expect(dav.files.size).toBe(before + 1);
+  });
+
+  it('N1: the same address written differently does not end the pause', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    Array.from({ length: 30 }, (_, i) =>
+      dav.files.set(withId(i + 1, mine), Buffer.alloc(200_000, 1)),
+    );
+    expect((await run(t)).rotationPausedAt).toBeTruthy();
+    const url = new URL(dav.url);
+    const written = `http://${url.hostname.toUpperCase()}:${url.port}${url.pathname.replace(/\/$/, '')}`;
+    const same = await configure(t, webdav(written));
+    expect(same.status.rotationPausedAt).toBeTruthy();
+  });
+
+  it('N2: the list of backups says which are from this server when several servers are there', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    await t.request('/api/v1/backup/test', { method: 'POST' });
+    dav.files.set(withId(2, mine), Buffer.alloc(10, 1));
+    dav.files.set(plain(3), Buffer.alloc(10, 1));
+    dav.files.set(withId(4, 'ffffffffffff'), Buffer.alloc(10, 1));
+    const { files } = await t.json<{ files: { name: string; thisServer: boolean | null }[] }>(
+      t.request('/api/v1/backup/files'),
+    );
+    const flag = (name: string) => files.find((f) => f.name === name)!.thisServer;
+    expect(flag(withId(2, mine))).toBe(true);
+    expect(flag(withId(4, 'ffffffffffff'))).toBe(false);
+    expect(flag(plain(3))).toBeNull();
   });
 });
 

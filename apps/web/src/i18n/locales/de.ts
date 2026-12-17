@@ -531,6 +531,8 @@ export const de: Translations = {
     warningPaused:
       'Das neueste Backup ist deutlich kleiner als das davor ({{date}}). Ältere Backups bleiben erhalten, bis du bestätigst.',
     pausedConfirm: 'Die kleinere Größe stimmt',
+    fromThisServer: 'Von diesem Server',
+    fromOtherServer: 'Von einem anderen Server',
     rotationFailed:
       'Alte Backups konnten am Ziel nicht entfernt werden; das neue Backup ist sicher.',
     legacyKeep:
@@ -713,7 +715,7 @@ export const de: Translations = {
     apiKey: 'API-Key',
     apiKeyOptional: 'API-Key (für LM Studio und Ollama nicht nötig)',
     keyNotKept:
-      'Der gespeicherte Schlüssel gilt nur für den Anbieter und Server, für den er eingegeben wurde. Gib den Schlüssel für diesen neu ein.',
+      'Der gespeicherte Schlüssel gilt nur für den Anbieter und Server, für den er eingegeben wurde. Gib ihn für diesen Anbieter und Server neu ein.',
     keyKeptIfSame:
       'Ein Schlüssel ist gespeichert. Er wird nur wieder verwendet, wenn du denselben Anbieter und Server wählst wie zuvor; sonst gib ihn neu ein.',
     testOk: 'Verbindung funktioniert. Antwort: {{reply}}',

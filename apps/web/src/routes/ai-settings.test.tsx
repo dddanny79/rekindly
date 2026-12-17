@@ -28,7 +28,7 @@ describe('AI settings: the stored key', () => {
   it('says a new key is needed when the server or provider changes', async () => {
     render(<App history={createMemoryHistory({ initialEntries: ['/settings/ai'] })} />);
     const key = await screen.findByLabelText('API key (not needed for LM Studio and Ollama)');
-    const hint = /Enter the key for this one/;
+    const hint = /Enter the key again for this provider and server/;
     expect(key).toHaveAttribute('placeholder', 'stored');
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
 
@@ -58,6 +58,8 @@ describe('AI settings: the stored key', () => {
     render(<App history={createMemoryHistory({ initialEntries: ['/settings/ai'] })} />);
     await userEvent.click(await screen.findByRole('radio', { name: 'OpenAI-compatible' }));
     expect(screen.getByText(/same provider and server as before/)).toBeInTheDocument();
-    expect(screen.queryByText(/Enter the key for this one/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enter the key again for this provider and server/),
+    ).not.toBeInTheDocument();
   });
 });

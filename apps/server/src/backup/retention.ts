@@ -23,20 +23,43 @@ export function backupInstance(name: string): string | null | undefined {
   return m ? (m[7] ?? null) : undefined;
 }
 
+/** Old names without an id are only touched once this instance has this many own days. */
+const OWN_DAYS_BEFORE_OLD_NAMES = 7;
+
 /**
- * The files this instance may compare with and rotate: those with its own id and — as
- * long as no other instance's id is in the folder — old names without one. When in doubt
- * a file is not ours.
+ * The files this instance may compare with and rotate: those with its own id and — only
+ * while no other instance's id is in the folder and this instance already has seven days
+ * of backups with its own id — old names without one. When in doubt a file is not ours.
  */
 export function ownBackups<T extends { name: string }>(files: T[], instance: string): T[] {
-  const foreign = files.some((f) => {
+  const ids = files.map((f) => backupInstance(f.name));
+  const foreign = ids.some((id) => !!id && id !== instance);
+  const ownDays = new Set(
+    files
+      .filter((f) => backupInstance(f.name) === instance)
+      .map((f) => ourBackupTime(f.name)?.toISOString().slice(0, 10)),
+  );
+  const claimOld = !foreign && ownDays.size >= OWN_DAYS_BEFORE_OLD_NAMES;
+  return files.filter((f) => {
+    const id = backupInstance(f.name);
+    return id === instance || (id === null && claimOld);
+  });
+}
+
+/**
+ * For the list of backups: `true` = made by this instance, `false` = by another one,
+ * `null` = unknown (old name) — or nothing to tell apart (only this instance is listed).
+ */
+export function fromThisInstance(files: { name: string }[], instance: string) {
+  const several = files.some((f) => {
     const id = backupInstance(f.name);
     return !!id && id !== instance;
   });
-  return files.filter((f) => {
-    const id = backupInstance(f.name);
-    return id === instance || (id === null && !foreign);
-  });
+  return (name: string): boolean | null => {
+    const id = backupInstance(name);
+    if (!several || !id) return null;
+    return id === instance;
+  };
 }
 
 /** The time stamp of one of our backups, else null. */

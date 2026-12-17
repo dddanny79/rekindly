@@ -116,10 +116,11 @@ S3). In doubt nothing is deleted:
 - Only files that are clearly this instance's backups are ever deleted:
   `rekindly-<date>-<instance id>.backup` with its own id, and older names without an id
   (also the ones from before the rename) — the latter only while no other instance's files
-  are in the folder. Everything else stays.
+  are in the folder and this instance already has seven days of backups with its own id. Everything else stays.
 - **Several instances may share a folder**; each only rotates its own files. Backups of an
   instance that no longer exists (for example after moving to a new server) stay until you
-  remove them by hand.
+  remove them by hand. A copied `/data` folder (a second instance started from a copy) has
+  the same id: give it its own backup folder, or both will rotate each other's files.
 - An instance without any data makes no scheduled backup and never rotates, so a fresh
   server cannot push out the backups you are about to restore.
 - **If a backup is much smaller than the last good one** (less than 75 % of its size;
@@ -130,8 +131,9 @@ S3). In doubt nothing is deleted:
 - If the target refuses to delete (e.g. append-only storage), the backup still counts as
   successful; the settings page shows the problem separately.
 - If you had set “keep N backups” above 14 in an earlier version, the newest N stay (next to
-  the rule above) until you save the backup settings again. Otherwise the setting is no
-  longer used; the API still accepts `keep` but ignores it (deprecated).
+  the rule above) until you save the backup settings again. For new settings `keep` is
+  ignored (deprecated); the API still accepts it. The server always stores `keep: 14`, so
+  an older version after a downgrade does not delete everything.
 - A backup that would unpack to more than 512 MiB is not made (it could not be restored);
   the run fails with a message.
 

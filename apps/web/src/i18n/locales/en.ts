@@ -526,6 +526,8 @@ export const en = {
     warningPaused:
       'The newest backup is much smaller than the one before ({{date}}). Older backups are kept until you confirm.',
     pausedConfirm: 'The smaller size is right',
+    fromThisServer: 'From this server',
+    fromOtherServer: 'From another server',
     rotationFailed: 'Old backups could not be removed from the target; the new backup is safe.',
     legacyKeep:
       'Your earlier setting to keep the newest {{count}} backups still applies, next to 7 days, 4 weeks and 6 months, until you save these settings again. After saving, only 7 days, 4 weeks and 6 months are kept.',
@@ -705,7 +707,7 @@ export const en = {
     apiKey: 'API key',
     apiKeyOptional: 'API key (not needed for LM Studio and Ollama)',
     keyNotKept:
-      'The saved key is only used for the provider and server it was entered for. Enter the key for this one.',
+      'The saved key is only used for the provider and server it was entered for. Enter the key again for this provider and server.',
     keyKeptIfSame:
       'A key is saved. It is used again only if you choose the same provider and server as before; otherwise enter the key again.',
     testOk: 'Connection works. Answer: {{reply}}',
