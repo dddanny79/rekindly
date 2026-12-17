@@ -87,9 +87,11 @@ Then:
    also turn Coolify's check off — the image's own Docker health check remains.
 7. Deploy, open the domain and run the setup. Passkeys work there (HTTPS); switch
    them on in Settings.
-8. **Backup until export/import exists:** _Scheduled Tasks_ → command
-   `node dist/cli.js backup`, frequency `0 3 * * *` (snapshots in
-   `/data/backups`, on the same disk — copy them off the server as well).
+8. **Backups:** in Settings → Data, set up automatic, encrypted backups (see
+   [Export and backup](export.md#automatic-backups)). A scheduled task in Coolify
+   running `node dist/cli.js backup` (frequency `0 3 * * *`) is an additional option;
+   it writes snapshots to `/data/backups`, on the same disk, so copy them off the
+   server as well.
 
 Migrations run automatically at start.
 

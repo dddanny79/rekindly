@@ -6,6 +6,27 @@ breaking changes (always with a migration path for your data).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deleted for good means deleted:** a person purged from the trash leaves no card
+  text and none of the extra vCard lines a phone sent in the sync data any more.
+  A content-free marker stays, so a phone that was offline still learns that the card
+  is gone. The daily clean-up also empties what earlier versions left behind.
+- **Emptying the trash works after a space with an import history was in it.** Before,
+  it failed with an error every time, and the photos of purged people stayed on disk.
+  Files of purged items are now removed even if a later item fails.
+- **Restoring a backup from another instance works after a contact import.** Before,
+  it said the file was invalid.
+- **An update that left broken references stays refused.** Before, only the first start
+  stopped with the message; a restart then ran on the broken data.
+
+### Under the hood
+
+- Patch updates of hono, @hono/node-server, nodemailer and fast-xml-parser (security
+  advisories).
+- `MIGRATIONS_DIR` is documented; the backup step in the Coolify guide points to the
+  built-in backups.
+
 ## [0.3.6] — 2026-12-13
 
 ### Added

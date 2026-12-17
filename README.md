@@ -109,19 +109,20 @@ Details: [docs/import.md](docs/import.md#monica).
 
 All configuration is via environment variables; see [`.env.example`](.env.example).
 
-| Variable       | Default                | Description                                             |
-| -------------- | ---------------------- | ------------------------------------------------------- |
-| `PUBLIC_URL`   | required in production | Address the app is opened at (passkeys, secure cookies) |
-| `DATA_DIR`     | `/data` in production  | Database and files                                      |
-| `PORT`         | `3000`                 | Port of the server                                      |
-| `HOST`         | all (IPv6 + IPv4)      | Interface the server binds to                           |
-| `TZ`           | `UTC`                  | Time zone                                               |
-| `APP_SECRET`   | `DATA_DIR/secret.key`  | Key for stored backup credentials                       |
-| `SMTP_HOST` …  | —                      | Mail server, see [docs/mail.md](docs/mail.md)           |
-| `TRUST_PROXY`  | `false`                | `true` behind a reverse proxy                           |
-| `LOG_LEVEL`    | `info`                 | `error`, `warn`, `info`, `debug`                        |
-| `WEB_PORT`     | `5173`                 | Port of the Vite dev server (development only)          |
-| `WEB_DIST_DIR` | `apps/web/dist`        | Built web app served by the server                      |
+| Variable         | Default                      | Description                                             |
+| ---------------- | ---------------------------- | ------------------------------------------------------- |
+| `PUBLIC_URL`     | required in production       | Address the app is opened at (passkeys, secure cookies) |
+| `DATA_DIR`       | `/data` in production        | Database and files                                      |
+| `PORT`           | `3000`                       | Port of the server                                      |
+| `HOST`           | all (IPv6 + IPv4)            | Interface the server binds to                           |
+| `TZ`             | `UTC`                        | Time zone                                               |
+| `APP_SECRET`     | `DATA_DIR/secret.key`        | Key for stored backup credentials                       |
+| `SMTP_HOST` …    | —                            | Mail server, see [docs/mail.md](docs/mail.md)           |
+| `TRUST_PROXY`    | `false`                      | `true` behind a reverse proxy                           |
+| `LOG_LEVEL`      | `info`                       | `error`, `warn`, `info`, `debug`                        |
+| `WEB_PORT`       | `5173`                       | Port of the Vite dev server (development only)          |
+| `WEB_DIST_DIR`   | `apps/web/dist`              | Built web app served by the server                      |
+| `MIGRATIONS_DIR` | `drizzle` next to the server | Database migrations (normally not needed)               |
 
 ## Maintenance
 
