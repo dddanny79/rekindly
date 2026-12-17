@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { eq, sql } from 'drizzle-orm';
@@ -293,6 +293,59 @@ describe('emptying the trash after an import into a trashed space', () => {
     await del(`/tags/${tag.id}`);
     await t.request('/api/v1/trash', { method: 'DELETE' });
     expect(readdirSync(join(t.dataDir, 'files'))).toHaveLength(0);
+  });
+});
+
+describe('daily clean-up of leftovers (0.3.7)', () => {
+  const dir = () => join(t.dataDir, 'files');
+  const stored = (
+    name: string,
+    createdAt: string,
+    extra: Partial<typeof files.$inferInsert> = {},
+  ) => {
+    writeFileSync(join(dir(), name), 'x');
+    return t.db
+      .insert(files)
+      .values({ path: name, mime: 'image/jpeg', size: 1, sha256: name, createdAt, ...extra })
+      .returning()
+      .get();
+  };
+
+  it('removes photo files nobody uses, but not new, trashed or used ones', async () => {
+    const old = '2020-01-01T00:00:00.000Z';
+    const orphan = stored('orphan.jpg', old);
+    const fresh = stored('fresh.jpg', new Date().toISOString());
+    const trashed = stored('trashed.jpg', old, {
+      deletedAt: new Date().toISOString(),
+      personId: 'someone',
+    });
+    const used = stored('used.jpg', old);
+    const p = await person('Fiona');
+    t.db.update(people).set({ photoFileId: used.id }).where(eq(people.id, p.id)).run();
+
+    await purgeExpired(t.db, t.dataDir);
+    const left = t.db
+      .select({ id: files.id })
+      .from(files)
+      .all()
+      .map((f) => f.id);
+    expect(left.sort()).toEqual([fresh.id, trashed.id, used.id].sort());
+    expect(existsSync(join(dir(), 'orphan.jpg'))).toBe(false);
+    expect(readdirSync(dir()).sort()).toEqual(['fresh.jpg', 'trashed.jpg', 'used.jpg']);
+    expect(orphan.id).toBeTruthy();
+  });
+
+  it('still cleans up when purging an item fails', async () => {
+    stored('orphan.jpg', '2020-01-01T00:00:00.000Z');
+    t.db.run(
+      sql`create trigger fail_tag_purge before delete on tags begin select raise(abort, 'boom'); end`,
+    );
+    const tag = await post<{ id: string }>('/tags', { name: 'weg' });
+    await del(`/tags/${tag.id}`);
+    await expect(
+      purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
+    ).rejects.toThrow('boom');
+    expect(existsSync(join(dir(), 'orphan.jpg'))).toBe(false);
   });
 });
 

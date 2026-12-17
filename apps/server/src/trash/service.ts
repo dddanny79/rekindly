@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, isNull, lt, type SQL } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import {
   entryExcerpt,
@@ -12,6 +12,7 @@ import {
   addresses,
   affiliations,
   contactPoints,
+  contactImportItems,
   contactImports,
   entries,
   entryPeople,
@@ -197,6 +198,12 @@ const KINDS: Record<TrashKind, Kind> = {
       db.delete(people).where(eq(people.id, row.id)).run();
       // Nothing of the person stays in the CardDAV cache, only the tombstone.
       emptyCard(db, row.id);
+      // Values an import filled in on this person stay nowhere.
+      db.delete(contactImportItems)
+        .where(
+          and(eq(contactImportItems.tableName, 'people'), eq(contactImportItems.rowId, row.id)),
+        )
+        .run();
       removeOrphanEntries(db);
       // The photo and earlier photos in the trash go along (unless someone else uses one).
       const earlier = db
@@ -595,10 +602,41 @@ export async function purgeTrash(db: Db, dataDir: string, before?: string) {
 /** The daily job: purge everything older than the retention period. */
 export async function purgeExpired(db: Db, dataDir: string, now = new Date()) {
   const before = new Date(now.getTime() - TRASH_RETENTION_DAYS * DAY).toISOString();
-  const result = await purgeTrash(db, dataDir, before);
-  // Also what versions before 0.3.7 left in the CardDAV cache of purged people.
+  try {
+    const result = await purgeTrash(db, dataDir, before);
+    return { ...result, purged: result.purged + purgeDeletedThemes(db, before) };
+  } finally {
+    // Also when a purge failed: what older versions or a crash left behind goes anyway.
+    await sweepLeftovers(db, dataDir, now);
+  }
+}
+
+/** Photo files younger than this may still belong to an upload in progress. */
+const ORPHAN_FILE_AGE_MS = DAY;
+
+/**
+ * Leftovers of purged people: unknown vCard lines and card text in the CardDAV cache,
+ * the values an import filled in, and photo files no person uses and no trash holds.
+ */
+async function sweepLeftovers(db: Db, dataDir: string, now: Date) {
   sweepPurgedPeople(db);
-  return { ...result, purged: result.purged + purgeDeletedThemes(db, before) };
+  db.run(
+    sql`delete from contact_import_items where table_name = 'people'
+        and not exists (select 1 from people where people.id = contact_import_items.row_id)`,
+  );
+  const cutoff = new Date(now.getTime() - ORPHAN_FILE_AGE_MS).toISOString();
+  const orphans = db
+    .select({ id: files.id })
+    .from(files)
+    .where(
+      and(
+        isNull(files.deletedAt),
+        lt(files.createdAt, cutoff),
+        sql`not exists (select 1 from people where people.photo_file_id = files.id)`,
+      ),
+    )
+    .all();
+  for (const { id } of orphans) await purgeFile(db, dataDir, id);
 }
 
 /** Runs `purgeExpired` now and then once a day. */
