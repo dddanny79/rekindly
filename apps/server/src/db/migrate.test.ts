@@ -219,6 +219,44 @@ describe('a broken update stays refused', () => {
     expect(start()).toEqual({ applied: 0, backup: null });
   });
 
+  it('keeps what was broken before the refused update, also when the next update arrives', () => {
+    const filled = filledInstance();
+    filled.sqlite.close();
+    const broken = migrationsWithExtra(
+      join(dir, 'broken-first'),
+      '9000_broken',
+      `DELETE FROM \`entries\` WHERE id = 'e1';`,
+    );
+    const start = (migrations: string) => {
+      const { db, sqlite } = createDb(dir);
+      try {
+        return runMigrations(db, migrations, { backupDir });
+      } finally {
+        sqlite.close();
+      }
+    };
+    expect(() => start(broken)).toThrow(MigrationError);
+
+    // The next release brings one more harmless migration: the rows the refused update
+    // broke must not count as "already broken before" now.
+    const next = migrationsWithExtra(
+      join(dir, 'broken-next'),
+      '9001_harmless',
+      'CREATE TABLE `harmless` (`id` text PRIMARY KEY NOT NULL);',
+      broken,
+    );
+    expect(() => start(next)).toThrow(MigrationError);
+    expect(() => start(next)).toThrow(/entry_people/);
+
+    // A release that repairs the rows starts.
+    const repair = new Database(join(dir, 'app.sqlite'));
+    repair.prepare(`delete from entry_people where entry_id = 'e1'`).run();
+    repair.prepare(`delete from reminders where entry_id = 'e1'`).run();
+    repair.close();
+    expect(start(next)).toMatchObject({ backup: null });
+    expect(start(next)).toEqual({ applied: 0, backup: null });
+  });
+
   it('does not check the references of a database that was never refused', () => {
     // Older installs may carry rows pointing nowhere; only a refused update locks them out.
     const filled = filledInstance();

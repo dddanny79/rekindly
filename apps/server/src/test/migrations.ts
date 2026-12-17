@@ -20,9 +20,17 @@ export function migrationsBefore(target: string, beforeTag: string) {
   return target;
 }
 
-/** Copy of all migrations in `target` plus one more, as a future update would bring it. */
-export function migrationsWithExtra(target: string, tag: string, sql: string) {
-  cpSync(MIGRATIONS_DIR, target, { recursive: true });
+/**
+ * Copy of all migrations in `target` plus one more, as a future update would bring it.
+ * `from` is another such copy to add to (a second future update).
+ */
+export function migrationsWithExtra(
+  target: string,
+  tag: string,
+  sql: string,
+  from = MIGRATIONS_DIR,
+) {
+  cpSync(from, target, { recursive: true });
   const journal = readJournal(target);
   const last = journal.entries.at(-1)!;
   journal.entries.push({ ...last, idx: last.idx + 1, when: last.when + 1000, tag });

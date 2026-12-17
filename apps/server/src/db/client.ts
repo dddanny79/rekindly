@@ -87,7 +87,11 @@ export function runMigrations(
   // many rows pointed nowhere before (an older install may have some): only rows
   // the update adds count against it.
   sqlite.pragma('foreign_keys = OFF');
-  const before = brokenReferences(sqlite).length;
+  // A marker that is still set belongs to an update that was refused: its baseline stays,
+  // or the rows that update broke would count as "already broken" for the next one.
+  const marker = Number(sqlite.pragma('user_version', { simple: true }));
+  const before =
+    marker >= UPDATE_UNCHECKED ? marker - UPDATE_UNCHECKED : brokenReferences(sqlite).length;
   sqlite.pragma(`user_version = ${UPDATE_UNCHECKED + before}`);
   try {
     migrate(db, { migrationsFolder: migrationsDir });
