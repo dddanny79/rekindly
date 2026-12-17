@@ -12,6 +12,7 @@ import {
   addresses,
   affiliations,
   contactPoints,
+  contactImports,
   entries,
   entryPeople,
   facts,
@@ -507,6 +508,8 @@ const KINDS: Record<TrashKind, Kind> = {
           db.select({ n: count() }).from(table).where(eq(table.spaceId, row.id)).get()!.n > 0,
       );
       if (used) throw new DomainError(409, 'space_not_empty');
+      // Its import history (items go with it) would keep pointing at the space.
+      db.delete(contactImports).where(eq(contactImports.spaceId, row.id)).run();
       db.delete(spaces).where(eq(spaces.id, row.id)).run();
       return [];
     },
@@ -560,25 +563,29 @@ export async function purgeTrash(db: Db, dataDir: string, before?: string) {
   let purged = 0;
   let kept = 0;
   const files: string[] = [];
-  // Owners first: their purge takes dependent rows along.
-  for (const def of Object.values(KINDS)) {
-    const condition: SQL = before
-      ? and(trashed(def.table), lt(def.table.deletedAt, before))!
-      : trashed(def.table);
-    for (const row of db.select().from(def.table).where(condition).all() as Row[]) {
-      // Gone already through an owner purged before.
-      if (!db.select({ id: def.table.id }).from(def.table).where(eq(def.table.id, row.id)).get())
-        continue;
-      try {
-        files.push(...db.transaction(() => def.purge(db, row)));
-        purged++;
-      } catch (error) {
-        if (!(error instanceof DomainError)) throw error;
-        kept++;
+  try {
+    // Owners first: their purge takes dependent rows along.
+    for (const def of Object.values(KINDS)) {
+      const condition: SQL = before
+        ? and(trashed(def.table), lt(def.table.deletedAt, before))!
+        : trashed(def.table);
+      for (const row of db.select().from(def.table).where(condition).all() as Row[]) {
+        // Gone already through an owner purged before.
+        if (!db.select({ id: def.table.id }).from(def.table).where(eq(def.table.id, row.id)).get())
+          continue;
+        try {
+          files.push(...db.transaction(() => def.purge(db, row)));
+          purged++;
+        } catch (error) {
+          if (!(error instanceof DomainError)) throw error;
+          kept++;
+        }
       }
     }
+  } finally {
+    // Whatever failed above, the files of purges that were committed go away with them.
+    await removeFiles(db, dataDir, files);
   }
-  await removeFiles(db, dataDir, files);
   return { purged, kept };
 }
 

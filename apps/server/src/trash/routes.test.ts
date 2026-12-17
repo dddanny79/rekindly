@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Entry, Organization, Person, SearchResponse, TrashItem } from '@app/shared';
 import { entries, files, people, relationshipTypes } from '../db/schema';
@@ -238,6 +238,61 @@ describe('trash', () => {
     expect((await t.request('/api/v1/trash/gossip/x/restore', { method: 'POST' })).status).toBe(
       400,
     );
+  });
+});
+
+describe('emptying the trash after an import into a trashed space', () => {
+  it('purges the space and its people, and removes their files', async () => {
+    const space = await post<{ id: string }>('/spaces', { name: 'Verein' });
+    const p = await person('Ida', 'Beispiel', space.id);
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#468' } })
+      .png()
+      .toBuffer();
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'p.png');
+    await t.json(t.request(`/api/v1/people/${p.id}/photo`, { method: 'PUT', body }));
+
+    // An import into the space (undone again) leaves its history behind.
+    const form = new FormData();
+    form.set(
+      'file',
+      new File(['BEGIN:VCARD\r\nVERSION:3.0\r\nN:Muster;Max;;;\r\nEND:VCARD'], 'max.vcf'),
+    );
+    form.set('options', JSON.stringify({ spaceId: space.id }));
+    const imported = await t.json<{ id: string }>(
+      t.request('/api/v1/contact-imports', { method: 'POST', body: form }),
+      201,
+    );
+    await t.json(t.request(`/api/v1/contact-imports/${imported.id}/undo`, { method: 'POST' }));
+
+    await del(`/people/${p.id}`);
+    await del(`/spaces/${space.id}`);
+    const res = await t.json<{ purged: number; kept: number }>(
+      t.request('/api/v1/trash', { method: 'DELETE' }),
+    );
+    expect(res.kept).toBe(0);
+    expect(await trash()).toEqual([]);
+    expect(t.db.select().from(files).all()).toEqual([]);
+    expect(readdirSync(join(t.dataDir, 'files'))).toHaveLength(0);
+  });
+
+  it('still removes the files of people purged before an item that cannot go', async () => {
+    const p = await person('Fiona');
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#864' } })
+      .png()
+      .toBuffer();
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'p.png');
+    await t.json(t.request(`/api/v1/people/${p.id}/photo`, { method: 'PUT', body }));
+    await del(`/people/${p.id}`);
+    // Something unexpected fails after the person was purged (not a refusal).
+    t.db.run(
+      sql`create trigger fail_tag_purge before delete on tags begin select raise(abort, 'boom'); end`,
+    );
+    const tag = await post<{ id: string }>('/tags', { name: 'weg' });
+    await del(`/tags/${tag.id}`);
+    await t.request('/api/v1/trash', { method: 'DELETE' });
+    expect(readdirSync(join(t.dataDir, 'files'))).toHaveLength(0);
   });
 });
 
