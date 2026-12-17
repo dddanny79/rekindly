@@ -20,6 +20,24 @@ breaking changes (always with a migration path for your data).
 - **An update that left broken references stays refused.** Before, only the first start
   stopped with the message; a restart then ran on the broken data.
 
+### Changed
+
+- **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
+  details and in the people list column.
+
+### Fixed (small things)
+
+- **Long e-mail and web addresses wrap at `@`, `.` and `/`** on the phone instead of
+  in the middle of a word.
+- **A failed refresh no longer turns a person or organization page into “Page not
+  found”** (laptop woke up offline, server restarting); only a real 404 does.
+- **Inline editing shows the real reason** when a save fails, not “Something went
+  wrong”.
+- **The name filter of the people list finds what you see:** “jana berger”, “berger
+  jana” and “Berger, Jana” all find Jana Berger.
+- Editing an organization link with a full date in English no longer reports the date
+  as invalid.
+
 ### Under the hood
 
 - Patch updates of hono, @hono/node-server, nodemailer and fast-xml-parser (security
