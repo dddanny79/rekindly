@@ -29,6 +29,7 @@ import {
   spaces,
   tags,
 } from '../db/schema';
+import { emptyCard, sweepPurgedPeople } from '../dav/cards';
 import { fileUrl, purgeFile, trashPhoto } from '../files/service';
 import { nowIso } from '../lib/sql';
 import { DomainError, notFound } from '../lib/errors';
@@ -194,6 +195,8 @@ const KINDS: Record<TrashKind, Kind> = {
     purge: (db, row) => {
       db.delete(fieldValues).where(eq(fieldValues.targetId, row.id)).run();
       db.delete(people).where(eq(people.id, row.id)).run();
+      // Nothing of the person stays in the CardDAV cache, only the tombstone.
+      emptyCard(db, row.id);
       removeOrphanEntries(db);
       // The photo and earlier photos in the trash go along (unless someone else uses one).
       const earlier = db
@@ -593,6 +596,8 @@ export async function purgeTrash(db: Db, dataDir: string, before?: string) {
 export async function purgeExpired(db: Db, dataDir: string, now = new Date()) {
   const before = new Date(now.getTime() - TRASH_RETENTION_DAYS * DAY).toISOString();
   const result = await purgeTrash(db, dataDir, before);
+  // Also what versions before 0.3.7 left in the CardDAV cache of purged people.
+  sweepPurgedPeople(db);
   return { ...result, purged: result.purged + purgeDeletedThemes(db, before) };
 }
 
