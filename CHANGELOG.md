@@ -28,7 +28,9 @@ breaking changes (always with a migration path for your data).
   only if its own space and the spaces of all the people linked to it are “AI allowed”.
   Nothing of any other note is sent (briefing, last contact, search hits and excerpts,
   summary, answers, fact suggestions), its words do not decide which people are found,
-  and follow-ups made from it are left out, also from calendar feeds of other spaces.
+  and follow-ups made from it are left out. Calendar feeds of some spaces keep the follow-ups
+  of the people they cover; one made from a note of another space shows only “Follow-up –
+  name”.
 - **The saved AI key stays with its server.** Changing the provider or the server address
   now needs a new key; before, the old key was sent to the new address. The settings page
   says so. Switching AI off keeps the key for when you switch it on again for the same

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Entry, Fact, Organization, Person, PersonListItem, Reminder } from '@app/shared';
 import { createSignedInApp } from '../test/helpers';
+import { visibleEntryIds } from './service';
 
 let t: Awaited<ReturnType<typeof createSignedInApp>>;
 beforeEach(async () => {
@@ -277,5 +278,21 @@ describe('facts', () => {
     });
     expect((await getPerson(otto.id)).facts[0]!.sort).toBe(0);
     expect((await getPerson(jana.id)).facts).toEqual([]);
+  });
+
+  it('asks which notes an AI may see for any number of ids (0.3.9)', async () => {
+    const p = await person('Ada', 'Zeta');
+    const note = await t.json<Entry>(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: { kind: 'note', bodyMd: 'x', personIds: [p.id] },
+      }),
+      201,
+    );
+    // Far more ids than SQLite has variables.
+    const many = Array.from({ length: 40_000 }, (_, n) => `missing-${n}`);
+    const visible = visibleEntryIds(t.db, [...many, note.id], [t.businessSpace]);
+    expect([...visible]).toEqual([note.id]);
+    expect(visibleEntryIds(t.db, [note.id], [t.privateSpace]).size).toBe(0);
   });
 });

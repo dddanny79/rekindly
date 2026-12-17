@@ -122,17 +122,19 @@ export const TOOLS: Tool[] = [
       const birthdays = today.birthdays.filter((b) => ok(b.person));
       const dates = today.dates.filter((d) => ok(d.person));
       const overdue = today.overdueContacts.filter((o) => ok(o.person));
-      // The date of a contact is only given if the note behind it is visible.
-      const lastVisible = (personId: string) => {
-        const last = lastContactOf(ctx.db, personId, [...allowed.keys()]);
-        return last ? day(last.occurredAt) : null;
+      // The date of a contact is only given if the note behind it is visible; if there are
+      // only hidden contacts, nothing is said (not “never”, which would be untrue).
+      const lastText = (o: (typeof overdue)[number]) => {
+        const last = lastContactOf(ctx.db, o.person.id, [...allowed.keys()]);
+        if (last) return `, last ${day(last.occurredAt)}`;
+        return o.lastContactAt ? '' : ', last never';
       };
       return [
         `Date: ${today.date}`,
         `## Due follow-ups\n${reminders.map((r) => `- ${r.dueOn}: ${r.title} — ${r.person!.displayName} (id ${r.person!.id})`).join('\n') || '- none'}`,
         `## Birthdays\n${birthdays.map((b) => `- ${b.on} (in ${b.inDays} days): ${b.person.displayName}${b.turns ? `, turns ${b.turns}` : ''}`).join('\n') || '- none'}`,
         `## Other recurring days\n${dates.map((d) => `- ${d.on} (in ${d.inDays} days): ${personDateLabel(d, 'en')} — ${d.person.displayName}${d.years ? (d.kind === 'memorial' ? `, ${d.years} years ago` : `, ${d.years} years`) : ''}`).join('\n') || '- none'}`,
-        `## Overdue to contact\n${overdue.map((o) => `- ${o.person.displayName} (every ${o.contactEveryDays} days, last ${lastVisible(o.person.id) ?? 'never'})`).join('\n') || '- none'}`,
+        `## Overdue to contact\n${overdue.map((o) => `- ${o.person.displayName} (every ${o.contactEveryDays} days${lastText(o)})`).join('\n') || '- none'}`,
       ].join('\n\n');
     },
   },

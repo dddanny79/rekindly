@@ -258,7 +258,7 @@ describe('calendar feeds', () => {
     expect(both).toContain('(über Paul Privat)');
   });
 
-  it('a follow-up made from a note of another space stays out of a limited feed (0.3.9)', async () => {
+  it("a limited feed keeps a covered person's follow-up; a note of another space shows no excerpt (0.3.9)", async () => {
     const paul = await post<Person>('/people', {
       spaceId: t.privateSpace,
       firstName: 'Paul',
@@ -269,19 +269,40 @@ describe('calendar feeds', () => {
       firstName: 'Lea',
       lastName: 'Geschaeft',
     });
-    // Filed in Private (Paul first); it also names Lea of Business.
+    // Filed in Private (Paul first) and also naming Lea of Business: the feed of Private
+    // shows the follow-up with its title, as the user's own calendar always did.
     await post('/entries', {
       kind: 'call',
       bodyMd: 'NOTIZTEXT mit Lea',
       personIds: [paul.id, lea.id],
       reminder: { dueOn: inDays(2) },
     });
+    const privateFeed = (await feed({ spaceIds: [t.privateSpace] })).lines.join('\n');
+    expect(privateFeed).toContain('NOTIZTEXT');
+    // The Business feed does not cover Paul: no event.
     expect((await feed({ spaceIds: [t.businessSpace] })).lines.join('\n')).not.toContain(
       'NOTIZTEXT',
     );
-    expect((await feed({ spaceIds: [t.privateSpace] })).lines.join('\n')).not.toContain(
-      'NOTIZTEXT',
-    );
-    expect((await feed({})).lines.join('\n')).toContain('NOTIZTEXT');
+
+    // A note filed in Business whose first person later moved to Private: the Private feed
+    // still has the follow-up (the person is covered), but only as a neutral line.
+    const ben = await post<Person>('/people', {
+      spaceId: t.businessSpace,
+      firstName: 'Ben',
+      lastName: 'Wechsel',
+    });
+    await post('/entries', {
+      kind: 'call',
+      bodyMd: 'GESCHAEFTSTEXT kuendigen',
+      personIds: [ben.id],
+      reminder: { dueOn: inDays(3) },
+    });
+    await patch(`/people/${ben.id}`, { spaceId: t.privateSpace });
+    const moved = (await feed({ spaceIds: [t.privateSpace] })).lines.join('\n');
+    expect(moved).not.toContain('GESCHAEFTSTEXT');
+    expect(moved).toContain('SUMMARY:Wiedervorlage – Ben Wechsel');
+    expect(moved).toContain(`/people/${ben.id}`);
+    // A feed with all spaces shows the title.
+    expect((await feed({})).lines.join('\n')).toContain('GESCHAEFTSTEXT');
   });
 });

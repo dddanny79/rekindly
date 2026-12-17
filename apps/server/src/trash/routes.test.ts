@@ -2,9 +2,10 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry, Organization, Person, SearchResponse, TrashItem } from '@app/shared';
-import { entries, files, people, relationshipTypes } from '../db/schema';
+import { entries, files, people, relationshipTypes, themes } from '../db/schema';
+import { log } from '../lib/log';
 import { createSignedInApp } from '../test/helpers';
 import { purgeExpired } from './service';
 
@@ -358,15 +359,28 @@ describe('daily clean-up of leftovers (0.3.7)', () => {
     );
     const tag = await post<{ id: string }>('/tags', { name: 'weg' });
     await del(`/tags/${tag.id}`);
+    const logged = vi.spyOn(log, 'error').mockImplementation(() => undefined);
     await expect(
       purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
     ).rejects.toThrow('purge boom');
-    // Without a failed purge, a failing clean-up is reported.
+    // The clean-up error that was swallowed in favour of it is still in the log.
+    expect(
+      logged.mock.calls.some((c) =>
+        String((c[1] as Error | undefined)?.message).includes('sweep boom'),
+      ),
+    ).toBe(true);
+    logged.mockRestore();
+    // Without a failed purge, a failing clean-up is reported — after the rest was done.
+    t.db
+      .insert(themes)
+      .values({ data: { name: 'weg' }, deletedAt: '2020-01-01T00:00:00.000Z' })
+      .run();
     t.db.run(sql`drop trigger fail_tag_purge`);
     t.db.run(sql`delete from tags`);
     await expect(
       purgeExpired(t.db, t.dataDir, new Date(Date.now() + 40 * 86_400_000)),
     ).rejects.toThrow('sweep boom');
+    expect(t.db.select().from(themes).all()).toEqual([]);
   });
 });
 

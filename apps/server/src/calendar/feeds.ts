@@ -18,7 +18,7 @@ import { log } from '../lib/log';
 import { notDeleted, nowIso } from '../lib/sql';
 import { validate } from '../lib/validate';
 import { relatedToFor } from '../people/related';
-import { visibleEntryIds } from '../entries/service';
+import { entriesInSpaces } from '../entries/service';
 import { listReminders } from '../reminders/service';
 import { getLiveSpace } from '../spaces/service';
 import { type AllDayEvent, buildCalendar } from './ics';
@@ -69,10 +69,11 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
   const events: AllDayEvent[] = [];
   const reminderList = listReminders(db, { status: 'open' });
 
-  // A follow-up made from a note is also kept out of a feed that does not show every space
-  // of that note (the title is often the start of the note).
-  const noteVisible = feed.spaceIds
-    ? visibleEntryIds(
+  // A follow-up of a person the feed covers is always in it (it is the user's own calendar).
+  // If it was made from a note filed in a space the feed does not show, only a neutral line
+  // appears: the title is often the start of that note.
+  const noteInFeed = feed.spaceIds
+    ? entriesInSpaces(
         db,
         reminderList.flatMap((r) => (r.entryId ? [r.entryId] : [])),
         feed.spaceIds,
@@ -80,13 +81,13 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
     : null;
   for (const r of reminderList) {
     if (!inSpaces(r.person?.spaceId)) continue;
-    if (r.entryId && noteVisible && !noteVisible.has(r.entryId)) continue;
+    const hideTitle = !!r.entryId && !!noteInFeed && !noteInFeed.has(r.entryId);
     const overdue = r.dueOn < today;
     const who = r.person ? ` – ${r.person.displayName}` : '';
     events.push({
       uid: `reminder-${r.id}@${new URL(origin).host}`,
       date: overdue ? today : r.dueOn,
-      summary: `${overdue ? `${t.overdue}: ` : ''}${r.title}${who}`,
+      summary: `${overdue ? `${t.overdue}: ` : ''}${hideTitle ? t.followUp : r.title}${who}`,
       description: `${t.followUp} · ${r.dueOn}`,
       url: r.person ? `${origin}/people/${r.person.id}` : undefined,
       updatedAt: nowIso(),

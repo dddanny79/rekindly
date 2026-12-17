@@ -268,6 +268,31 @@ describe('MCP server', () => {
     expect(today.text).not.toContain('2025-02-06');
   });
 
+  it('get_today never says "never" for a person whose only contacts are hidden (0.3.9)', async () => {
+    const { t, read, tom, secret } = await setup();
+    await t.json(
+      t.request(`/api/v1/people/${tom.id}`, { method: 'PATCH', json: { contactEveryDays: 7 } }),
+    );
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'y',
+          personIds: [secret.id, tom.id],
+          occurredAt: '2025-02-06T10:00:00.000Z',
+        },
+      }),
+      201,
+    );
+    const line = (await call(t, read, 'get_today', {})).text
+      .split('\n')
+      .find((l) => l.includes('Tom Berger'))!;
+    expect(line).toContain('every 7 days');
+    expect(line).not.toContain('last');
+    expect(line).not.toContain('never');
+  });
+
   it('“what do I know about Jana?”: search and briefing, only in AI-allowed spaces', async () => {
     const { t, read, jana, secret } = await setup();
     const found = await call(t, read, 'search_people', { query: 'Berger' });

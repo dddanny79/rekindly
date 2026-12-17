@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from './client';
+import { createDb, forgetDeletedSearchWords, runMigrations } from './client';
 import { calendarFeeds, people, relationshipTypes, spaces } from './schema';
 import { seed } from './seed';
 import { MIGRATIONS_DIR, migrationsBefore } from '../test/migrations';
@@ -20,6 +20,11 @@ function open() {
   seed(handle.db);
   return handle;
 }
+
+const bindIfFunction = (target: object, prop: string | symbol) => {
+  const value = Reflect.get(target, prop, target) as unknown;
+  return typeof value === 'function' ? value.bind(target) : value;
+};
 
 describe('database', () => {
   it('uses WAL and enforces foreign keys', () => {
@@ -83,6 +88,37 @@ describe('database', () => {
     ).toEqual({ v: 1 });
     next.sqlite.close();
     expect(readFileSync(join(dir, 'app.sqlite')).includes('zzqold')).toBe(false);
+  });
+
+  it('an interrupted or failing optimize is made up for at the next start (0.3.7)', () => {
+    const old = createDb(dir);
+    runMigrations(old.db, MIGRATIONS_DIR);
+    const { sql: create } = old.sqlite
+      .prepare(`select sql from sqlite_master where name = 'search_index'`)
+      .get() as { sql: string };
+    old.sqlite.exec('drop table search_index');
+    old.sqlite.exec(create);
+    const marker = () =>
+      old.sqlite.prepare(`select v from search_index_config where k = 'secure-delete'`).get();
+    expect(marker()).toBeUndefined();
+
+    // optimize fails (a full disk, a crash): the start goes on, and the option is not
+    // recorded as done, so the next start tries again.
+    const real = old.sqlite.exec.bind(old.sqlite);
+    const failing = new Proxy(old.sqlite, {
+      get: (target, prop) =>
+        prop === 'exec'
+          ? (statement: string) => {
+              if (statement.includes("'optimize'")) throw new Error('disk full');
+              return real(statement);
+            }
+          : bindIfFunction(target, prop),
+    });
+    expect(() => forgetDeletedSearchWords(failing)).not.toThrow();
+    expect(marker()).toBeUndefined();
+    forgetDeletedSearchWords(old.sqlite);
+    expect(marker()).toEqual({ v: 1 });
+    old.sqlite.close();
   });
 
   it('creates all tables from the data model, including the FTS index', () => {

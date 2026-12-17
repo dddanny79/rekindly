@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { log } from '../lib/log';
 import { foldText } from '@app/shared';
 import { APP_VERSION } from '../version';
 import * as schema from './schema';
@@ -112,15 +113,24 @@ export function runMigrations(
  * `optimize` also merges away what earlier versions left behind (with the file's
  * `secure_delete`, the freed pages are overwritten).
  */
-function forgetDeletedSearchWords(sqlite: Database.Database) {
+export function forgetDeletedSearchWords(sqlite: Database.Database) {
   const table = sqlite.prepare(`select 1 from sqlite_master where name = 'search_index'`).get();
   if (!table) return;
   const set = sqlite
     .prepare(`select v from search_index_config where k = 'secure-delete'`)
     .get() as { v: number } | undefined;
   if (set?.v === 1) return;
-  sqlite.exec(`insert into search_index(search_index, rank) values('secure-delete', 1)`);
-  sqlite.exec(`insert into search_index(search_index) values('optimize')`);
+  try {
+    // Optimize first and record the option last: an interruption (or a failure, logged here)
+    // leaves the option unset, so the next start does both again.
+    sqlite.exec(`insert into search_index(search_index) values('optimize')`);
+    sqlite.exec(`insert into search_index(search_index, rank) values('secure-delete', 1)`);
+  } catch (error) {
+    log.error(
+      'Could not clean the search index of removed words; trying again at the next start',
+      error,
+    );
+  }
 }
 
 /**

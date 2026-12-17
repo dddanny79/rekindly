@@ -233,7 +233,29 @@ export function visibleEntryIds(db: Db, entryIds: string[], spaceIds: string[]):
   const rows = db
     .select({ id: entries.id })
     .from(entries)
-    .where(and(inArray(entries.id, entryIds), entryVisibleToSpaces(spaceIds)))
+    // One JSON value instead of one variable per id: there is no limit on the count.
+    .where(
+      and(
+        sql`${entries.id} in (select value from json_each(${JSON.stringify(entryIds)}))`,
+        entryVisibleToSpaces(spaceIds),
+      ),
+    )
+    .all();
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Of these entries (also trashed ones), the ids whose own space is one of `spaceIds`. */
+export function entriesInSpaces(db: Db, entryIds: string[], spaceIds: string[]): Set<string> {
+  if (!entryIds.length) return new Set();
+  const rows = db
+    .select({ id: entries.id })
+    .from(entries)
+    .where(
+      and(
+        sql`${entries.id} in (select value from json_each(${JSON.stringify(entryIds)}))`,
+        sql`${entries.spaceId} in (select value from json_each(${JSON.stringify(spaceIds)}))`,
+      ),
+    )
     .all();
   return new Set(rows.map((r) => r.id));
 }
