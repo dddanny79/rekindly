@@ -5,9 +5,10 @@ import { settings } from '../db/schema';
 import { DomainError } from '../lib/errors';
 import { log } from '../lib/log';
 import { nowIso } from '../lib/sql';
-import { decryptBackup, encryptBackup, openSecret, sealSecret } from './crypto';
-import { backupsToDelete, ourBackupTime } from './retention';
-import { exportAll, importAll } from './service';
+import { decryptBackup, encryptBackup, MAX_UNPACKED_BYTES, openSecret, sealSecret } from './crypto';
+import { davInstance } from '../dav/sync-token';
+import { backupsToDelete, ourBackupTime, ownBackups } from './retention';
+import { exportAll, importAll, isEmpty } from './service';
 import {
   BACKUP_PREFIX,
   backupTime,
@@ -46,6 +47,8 @@ export interface BackupContext {
   dataDir: string;
   /** Key for the stored secrets (see `secretKey`). */
   key: Buffer;
+  /** For tests: the size above which a backup is refused (default: what a restore can open). */
+  maxUnpackedBytes?: number;
 }
 
 function readSetting<T>(db: Db, key: string): T | null {
@@ -69,6 +72,7 @@ const EMPTY_STATUS: BackupStatus = {
   rotationPausedAt: null,
   rotationPausedFile: null,
   rotationReferenceSize: null,
+  rotationError: null,
 };
 
 export const readStatus = (db: Db): BackupStatus => ({
@@ -106,6 +110,9 @@ export function backupSettings(db: Db): BackupSettings {
         }
       : null,
     hasPassphrase: !!stored?.passphrase,
+    // Before 0.3.10 the number of backups to keep could be set; above the old default of 14
+    // it still counts (next to 7/4/6) until the settings are saved again.
+    legacyKeep: stored?.keep && stored.keep > 14 ? stored.keep : null,
     status: readStatus(db),
   };
 }
@@ -141,8 +148,24 @@ export function saveBackupSettings(ctx: BackupContext, input: BackupConfigInput)
     next.s3 = { ...s, prefix: s.prefix ?? '', secretAccessKey };
   }
   writeSetting(ctx.db, CONFIG_KEY, next);
+  // Backups at another target are not smaller than the ones at the old one.
+  if (current && targetId(current) !== targetId(next)) {
+    writeSetting(ctx.db, STATUS_KEY, {
+      ...readStatus(ctx.db),
+      rotationPausedAt: null,
+      rotationPausedFile: null,
+      rotationReferenceSize: null,
+      rotationError: null,
+    });
+  }
   return backupSettings(ctx.db);
 }
+
+/** Where the backups go (without the credentials). */
+const targetId = (config: StoredConfig) =>
+  config.kind === 'webdav'
+    ? `webdav ${config.webdav?.url}`
+    : `s3 ${config.s3?.endpoint} ${config.s3?.bucket} ${config.s3?.prefix}`;
 
 function open(ctx: BackupContext, sealed: string): string {
   const value = openSecret(ctx.key, sealed);
@@ -168,11 +191,11 @@ function configOrFail(db: Db): StoredConfig {
 }
 
 /** `rekindly-2026-10-12T03-00-05Z.backup` (sorts by time). */
-export const backupName = (date = new Date()) =>
+export const backupName = (date = new Date(), instance?: string) =>
   `${BACKUP_PREFIX}${date
     .toISOString()
     .replace(/\.\d+Z$/, 'Z')
-    .replace(/:/g, '-')}${BACKUP_SUFFIX}`;
+    .replace(/:/g, '-')}${instance ? `-${instance}` : ''}${BACKUP_SUFFIX}`;
 
 const targetMessage = (error: unknown) =>
   error instanceof TargetError || error instanceof DomainError
@@ -194,35 +217,72 @@ export async function testTarget(ctx: BackupContext) {
 }
 
 /**
- * One backup: full export → gzip → encrypt → upload; then older backups that fall outside
- * 7 daily, 4 weekly and 6 monthly ones are removed from the target (see `retention.ts`) —
- * unless the new backup is much smaller than the one before: that can be a sign that data
- * went missing, so nothing is deleted until the size is normal again or the user confirms
- * the smaller size. The result is stored as status.
+ * One backup: full export → gzip → encrypt → upload → check that it is at the target with
+ * the size that was sent. Only then are older backups of this instance thinned out to 7
+ * daily, 4 weekly and 6 monthly ones (see `retention.ts`) — and not when the new backup is
+ * much smaller than the last good one (that can mean data went missing), nor on an empty
+ * instance. In doubt nothing is deleted. The result is stored as status.
  */
 export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
   const config = configOrFail(ctx.db);
   const status = readStatus(ctx.db);
   const startedAt = nowIso();
+  let target: BackupTarget | undefined;
   try {
-    const target = targetOf(ctx, config);
+    target = targetOf(ctx, config);
     const passphrase = open(ctx, config.passphrase);
-    const file = encryptBackup(JSON.stringify(await exportAll(ctx.db, ctx.dataDir)), passphrase);
-    const name = backupName();
-    await target.put(name, file);
+    const json = JSON.stringify(await exportAll(ctx.db, ctx.dataDir));
+    if (Buffer.byteLength(json) > (ctx.maxUnpackedBytes ?? MAX_UNPACKED_BYTES)) {
+      throw new TargetError(
+        'The backup would be too large to restore (more than 512 MiB unpacked). Remove photos or data first.',
+      );
+    }
+    const file = encryptBackup(json, passphrase);
+    const instance = davInstance(ctx.db);
+    const name = backupName(new Date(), instance);
+    try {
+      await target.put(name, file);
+    } catch (error) {
+      // A failed upload may leave a piece behind; it must not count as a backup later.
+      await target.remove(name).catch(() => undefined);
+      throw error;
+    }
     const existing = await target.list();
-    // The size to compare with: that of the last backup, or — while rotation is paused —
-    // the size from before the drop, so a second small backup does not look normal.
-    const previous = existing
+    const arrived = existing.find((f) => f.name === name);
+    if (arrived?.size !== file.length) {
+      await target.remove(name).catch(() => undefined);
+      throw new TargetError(
+        'The backup was uploaded but is not at the target in full. Older backups were kept.',
+      );
+    }
+
+    // From here the backup is safe at the target; what follows only tidies up.
+    const mine = ownBackups(existing, instance);
+    const previous = mine
       .filter((f) => f.name !== name && ourBackupTime(f.name))
       .sort((a, b) => backupTime(b.name).localeCompare(backupTime(a.name)))[0];
-    const reference = status.rotationReferenceSize ?? previous?.size ?? null;
+    // The size to compare with: the last *successful* backup (a failed run leaves files
+    // behind that say nothing), or — while rotation is paused — the size from before the drop.
+    const lastGood = Math.max(status.lastSize ?? 0, previous?.size ?? 0) || null;
+    const reference = status.rotationReferenceSize ?? lastGood;
     const shrunk =
       reference !== null &&
       reference >= SHRINK_MIN_REFERENCE &&
       file.length < reference * SHRINK_FACTOR;
-    if (!shrunk) {
-      for (const old of backupsToDelete(existing.map((f) => f.name))) await target.remove(old);
+    let rotationError: string | null = null;
+    if (!shrunk && !isEmpty(ctx.db)) {
+      const stored = readSetting<StoredConfig>(ctx.db, CONFIG_KEY);
+      const keepNewest = stored?.keep && stored.keep > 14 ? stored.keep : 0;
+      try {
+        const doomed = backupsToDelete(
+          mine.map((f) => f.name),
+          { protect: [name], keepNewest },
+        );
+        for (const old of doomed) await target.remove(old);
+      } catch (error) {
+        rotationError = targetMessage(error);
+        log.error('Backup: old backups could not be removed', error);
+      }
     }
     const next: BackupStatus = {
       ...status,
@@ -234,6 +294,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
       rotationPausedAt: shrunk ? (status.rotationPausedAt ?? nowIso()) : null,
       rotationPausedFile: shrunk ? (status.rotationPausedFile ?? name) : null,
       rotationReferenceSize: shrunk ? reference : null,
+      rotationError,
     };
     writeSetting(ctx.db, STATUS_KEY, next);
     if (shrunk) {
@@ -263,6 +324,7 @@ export function resumeRotation(db: Db): BackupStatus {
     rotationPausedAt: null,
     rotationPausedFile: null,
     rotationReferenceSize: null,
+    rotationError: null,
   };
   writeSetting(db, STATUS_KEY, next);
   return next;
@@ -314,17 +376,28 @@ export function backupDue(
   return !status.lastRunAt || now.getTime() - Date.parse(status.lastRunAt) > 60 * 60 * 1000;
 }
 
+/**
+ * Runs the scheduled backup if it is due. An instance without data (e.g. new, before a
+ * restore) makes none: it would only put an empty backup next to the real ones.
+ */
+export async function runDueBackup(ctx: BackupContext): Promise<boolean> {
+  const config = readSetting<StoredConfig>(ctx.db, CONFIG_KEY);
+  if (!backupDue(config, readStatus(ctx.db)) || isEmpty(ctx.db)) return false;
+  await runBackup(ctx);
+  return true;
+}
+
 /** Checks every ten minutes whether the nightly backup is due. */
 export function scheduleBackups(ctx: BackupContext) {
   let running = false;
   const tick = () => {
     if (running) return;
-    const config = readSetting<StoredConfig>(ctx.db, CONFIG_KEY);
-    if (!backupDue(config, readStatus(ctx.db))) return;
     running = true;
-    void runBackup(ctx).finally(() => {
-      running = false;
-    });
+    void runDueBackup(ctx)
+      .catch((error: unknown) => log.error('Backup check failed', error))
+      .finally(() => {
+        running = false;
+      });
   };
   const timer = setInterval(tick, 10 * 60 * 1000);
   timer.unref();

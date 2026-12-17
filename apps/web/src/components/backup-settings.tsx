@@ -28,6 +28,7 @@ function Status({ settings }: { settings: BackupSettings }) {
   const { t } = useTranslation();
   const when = useDateTime();
   const run = useWrite(backupApi.run, { invalidate: [['backup'], ['today']] });
+  const resume = useWrite(backupApi.resumeRotation, { invalidate: [['backup'], ['today']] });
   const s = settings.status;
   const failed = s.lastErrorAt && (!s.lastSuccessAt || s.lastErrorAt > s.lastSuccessAt);
   return (
@@ -52,6 +53,28 @@ function Status({ settings }: { settings: BackupSettings }) {
         {failed && (
           <div className="mt-1 font-semibold text-signal break-words">
             {t('backup.lastFailed', { date: when(s.lastErrorAt!) })} {s.lastError}
+          </div>
+        )}
+        {s.rotationPausedAt && (
+          <div className="mt-1 text-signal break-words">
+            {t('backup.warningPaused', { date: when(s.rotationPausedAt) })}{' '}
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              disabled={resume.isPending}
+              onClick={() => resume.mutate(undefined)}
+            >
+              {t('backup.pausedConfirm')}
+            </Button>
+            <FormMessage tone="error">
+              {resume.isError && errorMessage(t, resume.error)}
+            </FormMessage>
+          </div>
+        )}
+        {s.rotationError && (
+          <div className="mt-1 text-signal break-words">
+            {t('backup.rotationFailed')} {s.rotationError}
           </div>
         )}
       </div>
@@ -163,6 +186,11 @@ export function BackupSettingsSection() {
   return (
     <SettingsSection title={t('backup.title')} lead={t('backup.lead')}>
       {settings.configured && <Status settings={settings} />}
+      {settings.legacyKeep && (
+        <p className="mb-3 text-sm text-foreground-2">
+          {t('backup.legacyKeep', { count: settings.legacyKeep })}
+        </p>
+      )}
       <BackupForm settings={settings} />
       {settings.configured && <RemoteBackups />}
     </SettingsSection>

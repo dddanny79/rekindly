@@ -9,6 +9,7 @@ import { ReminderRow } from '@/components/person/briefing';
 import { useDayText } from '@/lib/day-text';
 import { Button } from '@/components/ui/button';
 import { backupApi, dismissSyncDeletions, todayQuery } from '@/lib/data';
+import { errorMessage } from '@/lib/errors';
 import { fromDateOnly, toDateOnly } from '@/lib/dates';
 import { relatedToText } from '@/lib/labels';
 import { useSelectedSpace } from '@/lib/space-selection';
@@ -180,6 +181,9 @@ export function TodayPage(): ReactElement {
           <Link to="/settings/data" className="underline">
             {t('backup.warningLink')}
           </Link>
+          {resumeRotation.isError && (
+            <span className="ml-2 text-destructive">{errorMessage(t, resumeRotation.error)}</span>
+          )}
         </p>
       )}
 

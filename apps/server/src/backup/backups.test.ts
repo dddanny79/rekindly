@@ -1,9 +1,12 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BackupSettings, BackupStatus, Person, TodayResponse } from '@app/shared';
+import { davInstance } from '../dav/sync-token';
+import { settings as settingsTable } from '../db/schema';
 import { createSignedInApp } from '../test/helpers';
-import { backupDue } from './backups';
+import { backupDue, runBackup, runDueBackup } from './backups';
 import { isBackupFile } from './crypto';
 
 type App = Awaited<ReturnType<typeof createSignedInApp>>;
@@ -33,6 +36,15 @@ async function listen(server: Server) {
 async function webdavServer() {
   const files = new Map<string, Buffer>();
   let folder = false;
+  /** Misbehaviour on demand. */
+  const hooks = {
+    /** What a PUT stores and answers instead of the normal behaviour. */
+    put: null as null | ((data: Buffer) => { store: Buffer | null; status: number }),
+    /** The next n listings fail with HTTP 503. */
+    listFailures: 0,
+    /** Status for DELETE (the file stays) instead of 204. */
+    deleteStatus: null as number | null,
+  };
   const server = createServer(async (req, res) => {
     const data = await body(req);
     if (req.headers.authorization !== `Basic ${Buffer.from('backup:secret').toString('base64')}`) {
@@ -46,10 +58,15 @@ async function webdavServer() {
       res.writeHead(201).end();
     } else if (req.method === 'PUT') {
       if (!folder) return void res.writeHead(409).end();
-      files.set(name, data);
-      res.writeHead(201).end();
+      const outcome = hooks.put?.(data) ?? { store: data, status: 201 };
+      if (outcome.store) files.set(name, outcome.store);
+      res.writeHead(outcome.status).end();
     } else if (req.method === 'PROPFIND') {
       if (!folder) return void res.writeHead(404).end();
+      if (hooks.listFailures > 0) {
+        hooks.listFailures -= 1;
+        return void res.writeHead(503).end();
+      }
       const items = [...files].map(
         ([n, d]) =>
           `<d:response><d:href>/dav/backups/${encodeURIComponent(n)}</d:href><d:propstat><d:prop><d:getcontentlength>${d.length}</d:getcontentlength><d:getlastmodified>Mon, 12 Oct 2026 01:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>`,
@@ -64,12 +81,13 @@ async function webdavServer() {
       if (!file) return void res.writeHead(404).end();
       res.writeHead(200).end(file);
     } else if (req.method === 'DELETE') {
+      if (hooks.deleteStatus) return void res.writeHead(hooks.deleteStatus).end();
       files.delete(name);
       res.writeHead(204).end();
     } else res.writeHead(405).end();
   });
   const origin = await listen(server);
-  return { url: `${origin}/dav/backups/`, files };
+  return { url: `${origin}/dav/backups/`, files, hooks };
 }
 
 /** A tiny S3 server (path style, bucket "b"); only checks that requests are signed. */
@@ -167,8 +185,10 @@ describe('automatic backups', () => {
     const status = await source.json<BackupStatus>(
       source.request('/api/v1/backup/run', { method: 'POST' }),
     );
-    expect(status.lastError).toBeNull();
-    expect(status.lastFile).toMatch(/^rekindly-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.backup$/);
+    expect(status).toMatchObject({ lastError: null, rotationError: null, rotationPausedAt: null });
+    expect(status.lastFile).toMatch(
+      /^rekindly-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{12}\.backup$/,
+    );
     // Of the twelve old ones: the newest seven days (Jan 7–12), and Jan 5, the newest of
     // the week before. Jan 1–4 and Jan 6 are in no period worth keeping.
     expect([...dav.files.keys()].sort()).toEqual(
@@ -369,6 +389,229 @@ describe('rotation stops after a much smaller backup (0.3.10)', () => {
   });
 });
 
+describe('rotation never loses good backups (0.3.10)', () => {
+  const webdav = (url: string) => ({
+    kind: 'webdav',
+    webdav: { url, username: 'backup', password: 'secret' },
+  });
+  const stamp = (daysBack: number) =>
+    new Date(Date.now() - daysBack * 86_400_000)
+      .toISOString()
+      .replace(/\.\d+Z$/, 'Z')
+      .replace(/:/g, '-')
+      .replace(/T\d\d-\d\d-\d\d/, 'T03-00-00');
+  const plain = (daysBack: number) => `rekindly-${stamp(daysBack)}.backup`;
+  const withId = (daysBack: number, id: string) => `rekindly-${stamp(daysBack)}-${id}.backup`;
+  const history = (
+    dav: { files: Map<string, Buffer> },
+    name: (n: number) => string,
+    days = 30,
+    size = 200_000,
+  ) => Array.from({ length: days }, (_, i) => dav.files.set(name(i + 1), Buffer.alloc(size, 1)));
+  const setStatus = (t: App, patch: Partial<BackupStatus>) => {
+    const row = t.db
+      .select()
+      .from(settingsTable)
+      .where(eq(settingsTable.key, 'backup.status'))
+      .get();
+    const value = { ...((row?.value as object) ?? {}), ...patch };
+    t.db
+      .insert(settingsTable)
+      .values({ key: 'backup.status', value })
+      .onConflictDoUpdate({ target: settingsTable.key, set: { value } })
+      .run();
+  };
+  const run = (t: App) => t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+
+  it('B1: a failed run does not hide a data loss from the size check', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    history(dav, plain);
+    const history30 = new Set(dav.files.keys());
+    // The last good backup was big; then the data is gone and the next run's listing fails.
+    setStatus(t, { lastSize: 200_000, lastSuccessAt: new Date().toISOString() });
+    dav.hooks.listFailures = 1;
+    const failed = await run(t);
+    expect(failed.lastError).toBeTruthy();
+    // The file of the failed run stays behind (it is complete, only the answer failed); an
+    // hour later the retry has its own name.
+    const leftover = [...dav.files.keys()].find((n) => !history30.has(n))!;
+    const data = dav.files.get(leftover)!;
+    dav.files.delete(leftover);
+    dav.files.set(`rekindly-${stamp(0).slice(0, 10)}T00-00-01Z.backup`, data);
+    const files = dav.files.size;
+    // The hourly retry compares with the last good size, not with the file the failure left.
+    const retry = await run(t);
+    expect(retry.rotationPausedAt).toBeTruthy();
+    expect(dav.files.size).toBeGreaterThanOrEqual(files);
+  });
+
+  it('B2: deletes nothing unless the new file is at the target with the size it was sent', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    history(dav, plain);
+    const before = new Set(dav.files.keys());
+    // The server says 201 but keeps only a piece.
+    dav.hooks.put = (data) => ({ store: data.subarray(0, 100), status: 201 });
+    const short = await run(t);
+    expect(short.lastError).toBeTruthy();
+    // Nothing of the good history is gone, and the broken piece is cleaned up.
+    expect(new Set(dav.files.keys())).toEqual(before);
+
+    // An upload that fails halfway and leaves a piece behind.
+    dav.hooks.put = (data) => ({ store: data.subarray(0, 50), status: 500 });
+    expect((await run(t)).lastError).toBeTruthy();
+    expect(new Set(dav.files.keys())).toEqual(before);
+  });
+
+  it('B2: a wrong clock never deletes the backup that was just made', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    history(dav, plain, 300, 10);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2020-05-05T03:00:00Z'));
+    try {
+      const status = await run(t);
+      expect(dav.files.has(status.lastFile!)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("B3/B5: file names carry the instance; other instances' files are never touched or compared", async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const mine = davInstance(t.db);
+    expect(mine).toMatch(/^[0-9a-f]{12}$/);
+    // Another instance shares the folder: many, much bigger backups.
+    history(dav, (n) => withId(n, 'aaaaaaaaaaaa'));
+    const foreign = new Set(dav.files.keys());
+    const status = await run(t);
+    expect(status.lastError).toBeNull();
+    expect(status.lastFile).toContain(`-${mine}.backup`);
+    // Not a "much smaller" backup compared with the other instance's, and nothing of it gone.
+    expect(status.rotationPausedAt).toBeNull();
+    expect([...foreign].every((name) => dav.files.has(name))).toBe(true);
+
+    // Old names without an id are left alone as soon as another instance is in the folder.
+    dav.files.set(plain(40), Buffer.alloc(10));
+    dav.files.set(plain(41), Buffer.alloc(10));
+    await run(t);
+    expect(dav.files.has(plain(40))).toBe(true);
+    expect(dav.files.has(plain(41))).toBe(true);
+  });
+
+  it('B3/B5: old names without an id still rotate when only this instance uses the folder', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    history(dav, plain, 40, 10);
+    const before = dav.files.size;
+    expect((await run(t)).lastError).toBeNull();
+    expect(dav.files.size).toBeLessThan(before);
+  });
+
+  it('B3: an empty instance neither backs itself up on schedule nor rotates', async () => {
+    const dav = await webdavServer();
+    const t = await app();
+    await configure(t, webdav(dav.url), { hour: 0 });
+    history(dav, plain, 30, 10);
+    const before = dav.files.size;
+    expect(await runDueBackup({ db: t.db, dataDir: t.dataDir, key: t.deps.secretKey() })).toBe(
+      false,
+    );
+    expect(dav.files.size).toBe(before);
+    // A backup the user asks for is made, but nothing is rotated out.
+    expect((await run(t)).lastError).toBeNull();
+    expect(dav.files.size).toBe(before + 1);
+  });
+
+  it('B4: a "keep N" above the old default of 14 is honoured until the settings are saved', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const stored = t.db
+      .select()
+      .from(settingsTable)
+      .where(eq(settingsTable.key, 'backup.config'))
+      .get()!;
+    t.db
+      .update(settingsTable)
+      .set({ value: { ...(stored.value as object), keep: 30 } })
+      .where(eq(settingsTable.key, 'backup.config'))
+      .run();
+    history(dav, plain, 40, 10);
+    expect((await t.json<BackupSettings>(t.request('/api/v1/backup'))).legacyKeep).toBe(30);
+    await run(t);
+    // The newest 30 (of 41) stay next to what 7/4/6 keeps.
+    const kept = [...dav.files.keys()].sort().reverse();
+    expect(kept.length).toBeGreaterThanOrEqual(30);
+    expect(dav.files.has(plain(28))).toBe(true);
+
+    // Saving the settings ends it.
+    const saved = await configure(t, webdav(dav.url));
+    expect(saved.legacyKeep).toBeNull();
+    await run(t);
+    expect(dav.files.size).toBeLessThan(20);
+  });
+
+  it('N1: refused deletes do not make a successful backup a failed one', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    history(dav, plain, 40, 10);
+    dav.hooks.deleteStatus = 403;
+    const status = await run(t);
+    expect(status.lastError).toBeNull();
+    expect(status.lastSuccessAt).toBeTruthy();
+    expect(status.rotationError).toMatch(/403/);
+    // Not due again today: no re-upload every hour.
+    const config = { enabled: true, hour: 0 };
+    expect(backupDue(config, status)).toBe(false);
+    // Deleting works again: the problem is gone from the status.
+    dav.hooks.deleteStatus = null;
+    expect((await run(t)).rotationError).toBeNull();
+  });
+
+  it('N2/N3: the pause is part of the settings and ends with a change of target', async () => {
+    const dav = await webdavServer();
+    const other = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    history(dav, plain);
+    const paused = await run(t);
+    expect(paused.rotationPausedAt).toBeTruthy();
+    expect((await t.json<BackupSettings>(t.request('/api/v1/backup'))).status).toMatchObject({
+      rotationPausedAt: paused.rotationPausedAt,
+    });
+    // Same target, other password or hour: still paused.
+    const same = await configure(t, webdav(dav.url), { hour: 5 });
+    expect(same.status.rotationPausedAt).toBeTruthy();
+    // Another target: nothing there is smaller.
+    const moved = await configure(t, webdav(other.url));
+    expect(moved.status.rotationPausedAt).toBeNull();
+    expect(moved.status.rotationReferenceSize).toBeNull();
+  });
+
+  it('N4: a backup too big to restore is refused when it is made, with a clear error', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    const status = await runBackup({
+      db: t.db,
+      dataDir: t.dataDir,
+      key: t.deps.secretKey(),
+      maxUnpackedBytes: 1000,
+    });
+    expect(status.lastError).toMatch(/too large|too big/i);
+    expect([...dav.files.keys()]).toEqual([]);
+  });
+});
+
 describe('backupDue', () => {
   const status = (patch: Partial<BackupStatus> = {}): BackupStatus => ({
     lastRunAt: null,
@@ -380,6 +623,7 @@ describe('backupDue', () => {
     rotationPausedAt: null,
     rotationPausedFile: null,
     rotationReferenceSize: null,
+    rotationError: null,
     ...patch,
   });
   const at = (h: number, m = 0) => new Date(2026, 9, 12, h, m);

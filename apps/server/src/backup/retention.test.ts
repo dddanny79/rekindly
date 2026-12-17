@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { backupsToDelete, KEEP_DAILY, KEEP_MONTHLY, KEEP_WEEKLY } from './retention';
+import {
+  backupInstance,
+  backupsToDelete,
+  KEEP_DAILY,
+  KEEP_MONTHLY,
+  KEEP_WEEKLY,
+  ourBackupTime,
+  ownBackups,
+} from './retention';
 
 const name = (iso: string, prefix = 'rekindly') =>
   `${prefix}-${iso.replace(/:/g, '-').replace(/\.\d+Z$/, 'Z')}.backup`;
@@ -77,5 +85,36 @@ describe('backup retention (7 daily, 4 weekly, 6 monthly)', () => {
   it('keeps the newest backup whatever its age', () => {
     const only = [name('2020-01-01T03:00:00Z')];
     expect(backupsToDelete(only)).toEqual([]);
+  });
+});
+
+describe('instance ids in backup names (0.3.10)', () => {
+  const id = 'a1b2c3d4e5f6';
+  const mine = `rekindly-2026-12-01T03-00-00Z-${id}.backup`;
+  const other = 'rekindly-2026-12-01T03-00-00Z-ffffffffffff.backup';
+  const old = 'rekindly-2026-11-01T03-00-00Z.backup';
+
+  it('reads the id, also from names without one', () => {
+    expect(backupInstance(mine)).toBe(id);
+    expect(backupInstance(old)).toBeNull();
+    expect(backupInstance('rekindly-2026-12-01T03-00-00Z-xyz.backup')).toBeUndefined();
+    expect(ourBackupTime(mine)).toEqual(new Date('2026-12-01T03:00:00Z'));
+  });
+
+  it('owns its own files, and old names only while no other instance is in the folder', () => {
+    const files = (names: string[]) => names.map((name) => ({ name }));
+    expect(ownBackups(files([mine, old]), id).map((f) => f.name)).toEqual([mine, old]);
+    expect(ownBackups(files([mine, old, other]), id).map((f) => f.name)).toEqual([mine]);
+    expect(ownBackups(files([other]), id)).toEqual([]);
+  });
+
+  it('never deletes what is protected, whatever its time stamp says; keeps the newest N', () => {
+    const wrongClock = `rekindly-2020-05-05T03-00-00Z-${id}.backup`;
+    expect(backupsToDelete([wrongClock, ...daily(30)], { protect: [wrongClock] })).not.toContain(
+      wrongClock,
+    );
+    const all = daily(40);
+    const gone = backupsToDelete(all, { keepNewest: 30 });
+    expect(all.slice(0, 30).every((n) => !gone.includes(n))).toBe(true);
   });
 });

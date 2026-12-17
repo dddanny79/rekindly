@@ -531,6 +531,10 @@ export const de: Translations = {
     warningPaused:
       'Das neueste Backup ist deutlich kleiner als das davor ({{date}}). Ältere Backups bleiben erhalten, bis du bestätigst.',
     pausedConfirm: 'Die kleinere Größe stimmt',
+    rotationFailed:
+      'Alte Backups konnten am Ziel nicht entfernt werden; das neue Backup ist sicher.',
+    legacyKeep:
+      'Deine frühere Einstellung, die neuesten {{count}} Backups aufzubewahren, gilt neben 7 Tagen, 4 Wochen und 6 Monaten weiter, bis du diese Einstellungen erneut speicherst. Danach bleiben nur 7 Tage, 4 Wochen und 6 Monate erhalten.',
     warningLink: 'Sicherung prüfen',
   },
   import: {

@@ -36,11 +36,15 @@ breaking changes (always with a migration path for your data).
   says so. Switching AI off keeps the key for when you switch it on again for the same
   server.
 - **Calendar feeds of some spaces no longer name people of other spaces** in “via …”.
-- **Backups remember longer:** the newest backup of each of the last 7 days, 4 weeks and
-  6 months is kept (before: the newest 14). After a backup that is much smaller than the
-  one before, nothing is deleted and Today says so; you confirm the smaller size with one
-  button. Only the app's own backup files are ever deleted. The setting “Keep backups”
-  is gone.
+- **Backups remember longer** — **please read: this changes which backups are deleted.**
+  The newest backup of each of the last 7 days, 4 weeks and 6 months is kept (before: the
+  newest 14, or the number you chose). If you had chosen more than 14, that number still
+  applies until you save the backup settings again; save only if you accept the new rule.
+  A backup is checked at the target before anything is deleted; after one that is much
+  smaller than the last good one nothing is deleted and Today says so (one button
+  confirms). New backup files carry the instance's id, so instances sharing a folder do
+  not delete each other's backups; only the app's own files are ever deleted. An empty
+  instance makes no scheduled backup. The “Keep backups” setting is gone.
 - **Restoring is safer:** never two at once; the instance must still be empty when the data
   is written; a failed restore removes only the photos it wrote itself and never touches
   existing files; a backup may not unpack to more than 512 MiB.

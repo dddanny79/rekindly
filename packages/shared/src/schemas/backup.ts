@@ -16,6 +16,8 @@ export const backupStatusSchema = z.object({
   rotationPausedFile: z.string().nullable().default(null),
   /** Size of the backup the smaller ones are compared with (bytes). */
   rotationReferenceSize: z.number().int().nullable().default(null),
+  /** The last backup went through, but old ones could not be deleted (e.g. append-only target). */
+  rotationError: z.string().nullable().default(null),
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
@@ -40,6 +42,11 @@ export const backupSettingsSchema = z.object({
     })
     .nullable(),
   hasPassphrase: z.boolean(),
+  /**
+   * A “keep N” (N above the old default of 14) from before 7/4/6 is still honoured until
+   * the settings are saved again.
+   */
+  legacyKeep: z.number().int().nullable().default(null),
   status: backupStatusSchema,
 });
 export type BackupSettings = z.infer<typeof backupSettingsSchema>;
@@ -55,7 +62,10 @@ export const backupConfigInputSchema = z.object({
   enabled: z.boolean(),
   kind: z.enum(BACKUP_KINDS),
   hour: z.number().int().min(0).max(23),
-  /** Ignored since 0.3.10 (7 daily, 4 weekly and 6 monthly backups are kept); still accepted. */
+  /**
+   * @deprecated Ignored since 0.3.10 (7 daily, 4 weekly and 6 monthly backups are kept);
+   * still accepted so that older clients keep working.
+   */
   keep: z.number().int().min(1).max(365).optional(),
   passphrase: z.string().min(8).max(200).optional(),
   webdav: z

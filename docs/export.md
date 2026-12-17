@@ -108,23 +108,39 @@ encrypts it and uploads it to
 - **S3-compatible** storage (Hetzner Object Storage, Backblaze B2, AWS S3, MinIO …;
   path-style requests, Signature Version 4).
 
-After each backup, old ones are thinned out: the newest backup of each of the last
+After each backup the app checks that the new file is at the target with the size it
+sent, and only then thins out old ones: the newest backup of each of the last
 **7 days, 4 weeks and 6 months** is kept, the rest is deleted (the same for WebDAV and
-S3). Only files that are clearly this app's backups — `rekindly-<date>.backup`, or the
-same with the name used before the rename — are ever deleted; everything else in the
-folder or bucket stays. The setting “keep N backups” of earlier versions is no longer
-used.
+S3). In doubt nothing is deleted:
 
-**If a backup is much smaller than the one before** (less than 75 % of its size; sizes
-under 20 KB are not compared), nothing is deleted this time: a sudden drop can mean that
-data went missing, and rotating out the good backups would then lose them. Today shows a
-notice with the button **The smaller size is right**; until it is pressed, or a backup
-of normal size follows, older backups stay. **Back up now**
+- Only files that are clearly this instance's backups are ever deleted:
+  `rekindly-<date>-<instance id>.backup` with its own id, and older names without an id
+  (also the ones from before the rename) — the latter only while no other instance's files
+  are in the folder. Everything else stays.
+- **Several instances may share a folder**; each only rotates its own files. Backups of an
+  instance that no longer exists (for example after moving to a new server) stay until you
+  remove them by hand.
+- An instance without any data makes no scheduled backup and never rotates, so a fresh
+  server cannot push out the backups you are about to restore.
+- **If a backup is much smaller than the last good one** (less than 75 % of its size;
+  sizes under 20 KB are not compared), nothing is deleted this time: a sudden drop can mean
+  that data went missing. Today and the settings page show a notice with the button **The
+  smaller size is right**; until it is pressed, or a backup of normal size follows, older
+  backups stay.
+- If the target refuses to delete (e.g. append-only storage), the backup still counts as
+  successful; the settings page shows the problem separately.
+- If you had set “keep N backups” above 14 in an earlier version, the newest N stay (next to
+  the rule above) until you save the backup settings again. Otherwise the setting is no
+  longer used; the API still accepts `keep` but ignores it (deprecated).
+- A backup that would unpack to more than 512 MiB is not made (it could not be restored);
+  the run fails with a message.
+
+**Back up now**
 runs one immediately, **Test connection** writes and deletes a small test file. A
 failed backup, or none for more than three days, shows a warning on the Today page.
 If a run fails, the app tries again every hour until it succeeds that day.
 
-Files are named `rekindly-2026-10-12T03-00-05Z.backup` (backups from before the rename, `rekindly-…`, are still listed, restored and rotated).
+Files are named `rekindly-2026-10-12T03-00-05Z-<instance id>.backup` (older backups without the id, and from before the rename, are still listed and restored). The instance id is the one used in CardDAV sync tokens; a restore onto a new server gets that server's own id.
 
 ### Encryption
 

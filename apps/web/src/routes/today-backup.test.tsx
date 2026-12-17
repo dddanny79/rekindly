@@ -52,4 +52,16 @@ describe('the backup notice on Today', () => {
     await waitFor(() => expect(resumed).toBe(1));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
+
+  it('shows an error when confirming fails', async () => {
+    mockApi(SIGNED_IN, {
+      [`GET /api/v1/today?date=${toDateOnly(new Date())}`]: () =>
+        Response.json(today({ state: 'paused', at: '2026-12-16T03:00:00.000Z' })),
+      'POST /api/v1/backup/rotation/resume': () =>
+        Response.json({ error: 'internal_error' }, { status: 500 }),
+    });
+    render(<App history={createMemoryHistory({ initialEntries: ['/'] })} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'The smaller size is right' }));
+    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
+  });
 });

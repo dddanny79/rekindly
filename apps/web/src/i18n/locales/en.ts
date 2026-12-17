@@ -526,6 +526,9 @@ export const en = {
     warningPaused:
       'The newest backup is much smaller than the one before ({{date}}). Older backups are kept until you confirm.',
     pausedConfirm: 'The smaller size is right',
+    rotationFailed: 'Old backups could not be removed from the target; the new backup is safe.',
+    legacyKeep:
+      'Your earlier setting to keep the newest {{count}} backups still applies, next to 7 days, 4 weeks and 6 months, until you save these settings again. After saving, only 7 days, 4 weeks and 6 months are kept.',
     warningLink: 'Check backup settings',
   },
   import: {

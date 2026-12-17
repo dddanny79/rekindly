@@ -8,9 +8,36 @@ export const KEEP_DAILY = 7;
 export const KEEP_WEEKLY = 4;
 export const KEEP_MONTHLY = 6;
 
-/** `rekindly-2026-10-12T03-00-05Z.backup`, or the same with the name used before the rename. */
+/**
+ * `rekindly-2026-10-12T03-00-05Z-<instance id>.backup`, or the same with the name used
+ * before the rename. The id (12 hex digits) says which instance made the file, so that
+ * instances sharing a folder do not rotate each other's backups out; names from before
+ * 0.3.10 have none.
+ */
 const OUR_BACKUP =
-  /^(?:rekindly|personengedaechtnis)-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.backup$/;
+  /^(?:rekindly|personengedaechtnis)-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})Z(?:-([0-9a-f]{12}))?\.backup$/;
+
+/** The instance id in a backup's name, `null` for names from before ids, `undefined` if not ours. */
+export function backupInstance(name: string): string | null | undefined {
+  const m = OUR_BACKUP.exec(name);
+  return m ? (m[7] ?? null) : undefined;
+}
+
+/**
+ * The files this instance may compare with and rotate: those with its own id and — as
+ * long as no other instance's id is in the folder — old names without one. When in doubt
+ * a file is not ours.
+ */
+export function ownBackups<T extends { name: string }>(files: T[], instance: string): T[] {
+  const foreign = files.some((f) => {
+    const id = backupInstance(f.name);
+    return !!id && id !== instance;
+  });
+  return files.filter((f) => {
+    const id = backupInstance(f.name);
+    return id === instance || (id === null && !foreign);
+  });
+}
 
 /** The time stamp of one of our backups, else null. */
 export function ourBackupTime(name: string): Date | null {
@@ -39,15 +66,23 @@ function week(d: Date) {
   return `${t.getUTCFullYear()}-W${String(n).padStart(2, '0')}`;
 }
 
+export interface RetentionOptions {
+  /** Never in the result (the backup just made), whatever its time stamp says. */
+  protect?: string[];
+  /** Also keep the newest N (a “keep N” setting from before 7/4/6). */
+  keepNewest?: number;
+}
+
 /** The names to delete; everything that is not one of our backups is never in the list. */
-export function backupsToDelete(names: string[]): string[] {
+export function backupsToDelete(names: string[], options: RetentionOptions = {}): string[] {
   const ours = names
     .flatMap((name) => {
       const time = ourBackupTime(name);
       return time ? [{ name, time }] : [];
     })
     .sort((a, b) => b.time.getTime() - a.time.getTime() || b.name.localeCompare(a.name));
-  const keep = new Set<string>();
+  const keep = new Set<string>(options.protect ?? []);
+  ours.slice(0, options.keepNewest ?? 0).forEach((b) => keep.add(b.name));
   const rules: [(d: Date) => string, number][] = [
     [day, KEEP_DAILY],
     [week, KEEP_WEEKLY],
