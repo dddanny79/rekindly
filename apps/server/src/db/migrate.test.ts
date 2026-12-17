@@ -231,6 +231,54 @@ describe('a broken update stays refused', () => {
   });
 });
 
+describe('rows that already pointed nowhere before an update', () => {
+  /** An older install with one row that points to a missing entry (edited by hand). */
+  function withOldDanglingRow() {
+    const filled = filledInstance();
+    filled.sqlite.pragma('foreign_keys = OFF');
+    filled.sqlite.prepare(`delete from entries where id = 'e1'`).run();
+    filled.sqlite.close();
+  }
+
+  it('a harmless update does not lock such an install out', () => {
+    withOldDanglingRow();
+    const future = migrationsWithExtra(
+      join(dir, 'harmless'),
+      '9000_harmless',
+      'CREATE TABLE `harmless` (`id` text PRIMARY KEY NOT NULL);',
+    );
+    const start = () => {
+      const { db, sqlite } = createDb(dir);
+      try {
+        return runMigrations(db, future, { backupDir });
+      } finally {
+        sqlite.close();
+      }
+    };
+    expect(start().applied).toBe(1);
+    expect(start()).toEqual({ applied: 0, backup: null });
+  });
+
+  it('an update that adds more broken rows is still refused, also on the next start', () => {
+    withOldDanglingRow();
+    const future = migrationsWithExtra(
+      join(dir, 'worse'),
+      '9000_worse',
+      `DELETE FROM \`people\` WHERE id = 'p1';`,
+    );
+    const start = () => {
+      const { db, sqlite } = createDb(dir);
+      try {
+        return runMigrations(db, future, { backupDir });
+      } finally {
+        sqlite.close();
+      }
+    };
+    expect(start).toThrow(MigrationError);
+    expect(start).toThrow(MigrationError);
+  });
+});
+
 describe('copy before an update', () => {
   it('copies a filled database before pending migrations run', () => {
     filledOldInstance().sqlite.close();

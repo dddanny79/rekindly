@@ -16,6 +16,8 @@ export function createDb(dataDir: string) {
   const sqlite = new Database(join(dataDir, 'app.sqlite'));
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
+  // Deleted text (purged notes, names) is overwritten in the file, not just unlinked.
+  sqlite.pragma('secure_delete = ON');
   sqlite.pragma('busy_timeout = 5000');
   sqlite.pragma('synchronous = NORMAL');
   // fold(text): umlaut/accent-insensitive matching (Müller = Mueller = Muller).
@@ -64,8 +66,9 @@ export function runMigrations(
   if (pending === 0) {
     // A previous update was refused for broken references. Its migrations are committed,
     // so the database counts as up to date; only the marker keeps it refused until fixed.
-    if (sqlite.pragma('user_version', { simple: true }) === UPDATE_UNCHECKED) {
-      refuseBrokenReferences(sqlite, null, 'The last update');
+    const marker = Number(sqlite.pragma('user_version', { simple: true }));
+    if (marker >= UPDATE_UNCHECKED) {
+      refuseBrokenReferences(sqlite, null, 'The last update', marker - UPDATE_UNCHECKED);
       sqlite.pragma(`user_version = ${UPDATE_CHECKED}`);
     }
     return { applied: 0, backup: null };
@@ -80,12 +83,15 @@ export function runMigrations(
   // The pragma is a no-op inside a transaction, so it is switched around the
   // migrator's own transaction. The migrator commits before the references can be
   // checked, so a marker in the database (`user_version`) stays until they passed:
-  // a restart then does not accept what the first start refused.
-  sqlite.pragma(`user_version = ${UPDATE_UNCHECKED}`);
+  // a restart then does not accept what the first start refused. It also holds how
+  // many rows pointed nowhere before (an older install may have some): only rows
+  // the update adds count against it.
   sqlite.pragma('foreign_keys = OFF');
+  const before = brokenReferences(sqlite).length;
+  sqlite.pragma(`user_version = ${UPDATE_UNCHECKED + before}`);
   try {
     migrate(db, { migrationsFolder: migrationsDir });
-    refuseBrokenReferences(sqlite, backup, 'The update');
+    refuseBrokenReferences(sqlite, backup, 'The update', before);
   } finally {
     sqlite.pragma('foreign_keys = ON');
   }
@@ -93,16 +99,27 @@ export function runMigrations(
   return { applied: pending, backup };
 }
 
-/** `PRAGMA user_version` while the references after an update have not been checked yet. */
+/**
+ * `PRAGMA user_version`: 0 once the references after an update were checked, else
+ * 1 + the number of broken references the database had before that update.
+ */
 const UPDATE_UNCHECKED = 1;
 const UPDATE_CHECKED = 0;
 
-function refuseBrokenReferences(sqlite: Database.Database, backup: string | null, subject: string) {
-  const broken = sqlite.pragma('foreign_key_check') as { table: string }[];
-  if (broken.length === 0) return;
+const brokenReferences = (sqlite: Database.Database) =>
+  sqlite.pragma('foreign_key_check') as { table: string }[];
+
+function refuseBrokenReferences(
+  sqlite: Database.Database,
+  backup: string | null,
+  subject: string,
+  allowed: number,
+) {
+  const broken = brokenReferences(sqlite);
+  if (broken.length <= allowed) return;
   const tables = [...new Set(broken.map((row) => row.table))].sort().join(', ');
   throw new MigrationError(
-    `${subject} left ${broken.length} rows that point to missing rows (${tables}). ` +
+    `${subject} left ${broken.length - allowed} rows that point to missing rows (${tables}). ` +
       (backup
         ? `The database from before the update is at ${backup}. `
         : 'Restore your latest backup or the copy from before the update in the backups folder. ') +

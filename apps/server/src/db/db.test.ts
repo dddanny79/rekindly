@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
@@ -30,6 +30,16 @@ describe('database', () => {
       /FOREIGN KEY/,
     );
     sqlite.close();
+  });
+
+  it('overwrites deleted text, so it does not stay in the file', () => {
+    const { sqlite } = open();
+    sqlite.exec('create table scratch (note text)');
+    sqlite.prepare('insert into scratch values (?)').run('Zzqdeleted note '.repeat(20));
+    sqlite.prepare('delete from scratch').run();
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    sqlite.close();
+    expect(readFileSync(join(dir, 'app.sqlite')).includes('Zzqdeleted')).toBe(false);
   });
 
   it('creates all tables from the data model, including the FTS index', () => {
