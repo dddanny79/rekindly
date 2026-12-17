@@ -48,7 +48,8 @@ server: no telemetry, no external calls except the services you configure.
 - **Import** — vCard, CSV (Google, Outlook) and **Monica** (JSON export or API), with a
   preview, duplicate detection and undo; find and merge duplicates later.
 - **Backups** — full export (JSON), vCard export, and nightly encrypted backups to
-  WebDAV (e.g. Nextcloud) or S3-compatible storage.
+  WebDAV (e.g. Nextcloud) or S3-compatible storage, kept for 7 days, 4 weeks and
+  6 months.
 - **Optional AI** — summarize a briefing, suggest facts from a note, ask questions
   in plain language. Local models (LM Studio, Ollama) or a cloud provider; only spaces
   you release are ever sent.
