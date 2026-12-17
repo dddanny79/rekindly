@@ -155,6 +155,29 @@ describe('AI', () => {
     expect(sent.messages[0].content).toContain('German');
   });
 
+  it('a note filed in a space without AI permission is never sent to the provider (0.3.9)', async () => {
+    const { t, post, jana, bea, provider, configure } = await setup(() => '- Jana Berger: Mag Tee');
+    await configure({});
+    // Filed under Bea (Business, not released); Jana is only linked.
+    const mixed = await post<Entry>('/entries', {
+      kind: 'call',
+      bodyMd: 'GEHEIMNISXYZ Kuendigung besprochen',
+      personIds: [bea.id, jana.id],
+    });
+
+    // Summary and the ask sources are built from the briefing.
+    await t.json(t.request(`/api/v1/ai/people/${jana.id}/summary`, { method: 'POST' }));
+    await t.json(
+      t.request('/api/v1/ai/ask', { method: 'POST', json: { question: 'Wer ist Jana Berger?' } }),
+    );
+    // Facts from that note: refused, nothing sent.
+    const before = provider.requests.length;
+    const refused = await t.request(`/api/v1/ai/entries/${mixed.id}/facts`, { method: 'POST' });
+    expect(refused.status).toBe(403);
+    expect(provider.requests).toHaveLength(before);
+    expect(provider.requests.map((r) => r.body).join('\n')).not.toContain('GEHEIMNISXYZ');
+  });
+
   it('suggests facts from a note, matched to its people and without known ones', async () => {
     const { t, janaNote, configure } = await setup(
       () =>

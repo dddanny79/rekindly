@@ -213,7 +213,12 @@ export function deleteEntry(db: Db, id: string) {
   current.people.forEach((p) => touchPerson(db, p.id));
 }
 
-export function lastContactOf(db: Db, personId: string): LastContact | null {
+export function lastContactOf(
+  db: Db,
+  personId: string,
+  /** Only entries filed in these spaces (for what may go to an AI). */
+  spaceIds?: string[],
+): LastContact | null {
   const row = db
     .select({ entry: entries })
     .from(entries)
@@ -223,6 +228,7 @@ export function lastContactOf(db: Db, personId: string): LastContact | null {
         eq(entryPeople.personId, personId),
         notDeleted(entries),
         inArray(entries.kind, [...CONTACT_KINDS]),
+        spaceIds ? inArray(entries.spaceId, spaceIds) : undefined,
       ),
     )
     .orderBy(desc(entries.occurredAt))

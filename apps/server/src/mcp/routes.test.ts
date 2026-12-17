@@ -129,6 +129,34 @@ describe('MCP server', () => {
     );
   });
 
+  it('a note filed in a space without AI permission never reaches the assistant (0.3.9)', async () => {
+    const { t, read, tom, secret } = await setup();
+    // The note is filed under its first person (Business, not released), Tom is only linked.
+    await t.json(
+      t.request('/api/v1/entries', {
+        method: 'POST',
+        json: {
+          kind: 'call',
+          bodyMd: 'GEHEIMNISXYZ besprochen',
+          personIds: [secret.id, tom.id],
+        },
+      }),
+      201,
+    );
+    const brief = await call(t, read, 'get_person_briefing', { person_id: tom.id });
+    expect(brief.text).toContain('Tom Berger');
+    expect(brief.text).not.toContain('GEHEIMNISXYZ');
+    expect(brief.text).not.toContain('Last contact');
+    // Found only through the hidden note: not even listed.
+    const found = await call(t, read, 'search_people', { query: 'GEHEIMNISXYZ' });
+    expect(found.text).toContain('No people found');
+    expect(found.text).not.toContain('Tom');
+    // Found by name, the hidden note shows up as no snippet.
+    const byName = await call(t, read, 'search_people', { query: 'Tom' });
+    expect(byName.text).toContain('Tom Berger');
+    expect(byName.text).not.toContain('GEHEIMNISXYZ');
+  });
+
   it('“what do I know about Jana?”: search and briefing, only in AI-allowed spaces', async () => {
     const { t, read, jana, secret } = await setup();
     const found = await call(t, read, 'search_people', { query: 'Berger' });

@@ -12,6 +12,7 @@ import { aiConfig } from './config';
 import {
   aiSpaces,
   allowedPerson,
+  entryAllowed,
   NotAllowedError,
   personBriefing,
   type ContextOptions,
@@ -52,6 +53,8 @@ export async function summarizePerson(ctx: AiContext, personId: string): Promise
 export async function suggestFacts(ctx: AiContext, entryId: string): Promise<AiFactSuggestion[]> {
   const entry = getEntry(ctx.db, entryId);
   const allowed = aiSpaces(ctx.db);
+  // The note's own space decides, not the spaces of the people it mentions.
+  if (!entryAllowed(entry, allowed)) throw new DomainError(403, 'ai_not_allowed');
   const people = entry.people
     .filter((ref) => allowed.has(ref.spaceId))
     .map((ref) => allowedPerson(ctx.db, ref.id, allowed));

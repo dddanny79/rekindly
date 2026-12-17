@@ -6,7 +6,9 @@
 import { z } from 'zod';
 import { personDateLabel } from '@app/shared';
 import { aiSpaces, allowedPerson, day, NotAllowedError, personBriefing } from '../ai/context';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
+import { entries } from '../db/schema';
 import { createEntry } from '../entries/service';
 import { DomainError } from '../lib/errors';
 import { addReminder } from '../reminders/service';
@@ -65,13 +67,25 @@ export const TOOLS: Tool[] = [
     write: false,
     run: (ctx, args: z.infer<typeof searchInput>) => {
       const allowed = aiSpaces(ctx.db);
+      // A note belongs to the space it is filed in: snippets of notes of other spaces
+      // are dropped, and a person found only through such a note is not listed.
+      const entrySpace = (id: string) =>
+        ctx.db.select({ spaceId: entries.spaceId }).from(entries).where(eq(entries.id, id)).get()
+          ?.spaceId;
       const results = search(ctx.db, { q: args.query, type: 'person', limit: 100 })
-        .results.filter((r) => r.type === 'person' && allowed.has(r.spaceId))
+        .results.flatMap((r) => {
+          if (r.type !== 'person' || !allowed.has(r.spaceId)) return [];
+          const matches = r.matches.filter((m) => {
+            if (!m.entry) return true;
+            const space = entrySpace(m.entry.id);
+            return !!space && allowed.has(space);
+          });
+          return r.matches.length > 0 && matches.length === 0 ? [] : [{ ...r, matches }];
+        })
         .slice(0, args.limit ?? 10);
       if (!results.length) return `No people found for “${args.query}”.`;
       return results
         .map((r) => {
-          if (r.type !== 'person') return '';
           const match = r.matches[0];
           return `- ${r.person.displayName} (id ${r.id})${r.subtitle ? ` — ${r.subtitle}` : ''}${match ? ` · found in ${match.field}: ${match.text}` : ''}`;
         })

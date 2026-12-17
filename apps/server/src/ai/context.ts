@@ -5,7 +5,7 @@
 import { getAccountRow } from '../auth/account';
 import type { Db } from '../db/client';
 import { spaces } from '../db/schema';
-import { listEntries } from '../entries/service';
+import { lastContactOf, listEntries } from '../entries/service';
 import { notDeleted } from '../lib/sql';
 import { getPerson } from '../people/service';
 import { type Person, personDateLabel } from '@app/shared';
@@ -58,6 +58,10 @@ export function aiSpaces(db: Db): Map<string, string> {
   );
 }
 
+/** An entry the AI may see: filed in a space with “AI allowed”. */
+export const entryAllowed = (entry: { spaceId: string }, allowed: Map<string, string>) =>
+  allowed.has(entry.spaceId);
+
 /** A person or space the AI may not see: to the caller it does not exist. */
 export class NotAllowedError extends Error {}
 
@@ -82,9 +86,14 @@ export function personBriefing(ctx: ContextOptions, person: Person, spaceName: s
   const locale: Locale = getAccountRow(ctx.db)?.locale === 'de' ? 'de' : 'en';
   const label = (ref: { name: string | null; nameKey: string | null }) =>
     ref.name ?? SEEDED[locale][ref.nameKey ?? ''] ?? ref.nameKey ?? '';
-  const entries = listEntries(ctx.db, { personId: person.id, limit: 15 }).filter(
-    (e) => e.source === 'user',
-  );
+  // A note belongs to the space it is filed in (that of its first person), not to every
+  // person it mentions: a note of a space without AI permission stays out, even in the
+  // briefing of a person who is in a released space.
+  const allowed = aiSpaces(ctx.db);
+  const entries = listEntries(ctx.db, { personId: person.id, limit: 200 })
+    .filter((e) => e.source === 'user' && allowed.has(e.spaceId))
+    .slice(0, 15);
+  const lastContact = lastContactOf(ctx.db, person.id, [...allowed.keys()]);
   const parts = [
     `# ${person.displayName}`,
     person.summary,
@@ -119,8 +128,8 @@ export function personBriefing(ctx: ContextOptions, person: Person, spaceName: s
       ),
       line(
         'Last contact',
-        person.lastContact &&
-          `${day(person.lastContact.occurredAt)} (${person.lastContact.kind}): ${person.lastContact.excerpt}`,
+        lastContact &&
+          `${day(lastContact.occurredAt)} (${lastContact.kind}): ${lastContact.excerpt}`,
       ),
       line('Tags', person.tags.map((t) => t.name).join(', ')),
       line('Indirect contact', person.listed ? null : 'yes (known through someone else)'),
