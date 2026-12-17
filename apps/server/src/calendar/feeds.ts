@@ -62,6 +62,9 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
   const today = localToday();
   const inSpaces = (spaceId: string | undefined) =>
     !feed.spaceIds || (!!spaceId && feed.spaceIds.includes(spaceId));
+  /** “ (via X)”, but never the name of a person of a space this feed does not show. */
+  const viaText = (via: { person: { displayName: string; spaceId: string } } | undefined) =>
+    via && inSpaces(via.person.spaceId) ? ` (${t.via} ${via.person.displayName})` : '';
   const events: AllDayEvent[] = [];
 
   for (const r of listReminders(db, { status: 'open' })) {
@@ -105,7 +108,7 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
         uid: `birthday-${p.id}@${new URL(origin).host}`,
         date,
         yearly: true,
-        summary: `${t.birthday}: ${personDisplayName(p, displayOrder)}${via ? ` (${t.via} ${via.person.displayName})` : ''}`,
+        summary: `${t.birthday}: ${personDisplayName(p, displayOrder)}${viaText(via)}`,
         url: `${origin}/people/${p.id}`,
         updatedAt: p.updatedAt,
       });
@@ -137,7 +140,7 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
         uid: `date-${day.id}@${new URL(origin).host}`,
         date: day.date.startsWith('--') ? `2000${day.date.slice(1)}` : day.date,
         yearly: true,
-        summary: `${personDateLabel(day, locale)}: ${personDisplayName(person, displayOrder)}${via ? ` (${t.via} ${via.person.displayName})` : ''}`,
+        summary: `${personDateLabel(day, locale)}: ${personDisplayName(person, displayOrder)}${viaText(via)}`,
         url: `${origin}/people/${person.id}`,
         updatedAt: day.updatedAt,
       });

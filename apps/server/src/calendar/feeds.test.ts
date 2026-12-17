@@ -234,4 +234,27 @@ describe('calendar feeds', () => {
     expect((await t.app.request(new URL(business.created.url).pathname)).status).toBe(404);
     expect((await t.app.request('/ics/guessing.ics')).status).toBe(404);
   });
+
+  it('a feed of some spaces does not name people of other spaces after "via" (0.3.9)', async () => {
+    // Lea (Business, indirect contact with a birthday) is known through Paul (Private).
+    const paul = await post<Person>('/people', {
+      spaceId: t.privateSpace,
+      firstName: 'Paul',
+      lastName: 'Privat',
+    });
+    const rel = await post<{ person: { id: string } }>(`/people/${paul.id}/relationships`, {
+      newPerson: { firstName: 'Lea', lastName: 'Geschaeft', spaceId: t.businessSpace },
+      typeId: t.typeId('parent'),
+      reverse: true,
+    });
+    await patch(`/people/${rel.person.id}`, { birthday: '2008-03-08', spaceId: t.businessSpace });
+
+    const work = (await feed({ spaceIds: [t.businessSpace], birthdays: 'all' })).lines.join('\n');
+    expect(work).toContain('Geburtstag: Lea Geschaeft');
+    expect(work).not.toContain('Paul');
+    expect(work).not.toContain('über');
+    // A feed that sees both spaces still says who the contact is known through.
+    const both = (await feed({ birthdays: 'all' })).lines.join('\n');
+    expect(both).toContain('(über Paul Privat)');
+  });
 });
