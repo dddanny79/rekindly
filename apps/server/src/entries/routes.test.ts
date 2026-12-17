@@ -280,7 +280,7 @@ describe('facts', () => {
     expect((await getPerson(jana.id)).facts).toEqual([]);
   });
 
-  it('asks which notes an AI may see for any number of ids (0.3.9)', async () => {
+  it('asks which notes an AI may see for any number of ids (0.3.7)', async () => {
     const p = await person('Ada', 'Zeta');
     const note = await t.json<Entry>(
       t.request('/api/v1/entries', {

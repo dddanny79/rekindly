@@ -12,7 +12,7 @@ export const KEEP_MONTHLY = 6;
  * `rekindly-2026-10-12T03-00-05Z-<instance id>.backup`, or the same with the name used
  * before the rename. The id (12 hex digits) says which instance made the file, so that
  * instances sharing a folder do not rotate each other's backups out; names from before
- * 0.3.10 have none.
+ * 0.3.7 have none.
  */
 const OUR_BACKUP =
   /^(?:rekindly|personengedaechtnis)-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})Z(?:-([0-9a-f]{12}))?\.backup$/;

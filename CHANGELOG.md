@@ -6,6 +6,25 @@ breaking changes (always with a migration path for your data).
 
 ## [Unreleased]
 
+### Changed
+
+- **Backups remember longer** — **please read: this changes which backups are deleted.**
+  The newest backup of each of the last 7 days, 4 weeks and 6 months is kept (before: the
+  newest 14, or the number you chose). If you had chosen more than 14, that number still
+  applies until you save the backup settings again; save only if you accept the new rule.
+  A backup is checked at the target before anything is deleted; after one that is much
+  smaller than the last good one nothing is deleted and Today says so (one button
+  confirms). New backup files carry the instance's id, so instances sharing a folder do
+  not delete each other's backups; only the app's own files are ever deleted. An empty
+  instance makes no scheduled backup. The “Keep backups” setting is gone. Old file names
+  without an id are only deleted once this instance has seven days of its own backups and
+  no other instance's files are in the folder. A copied `/data` folder has the same id:
+  give it its own backup folder. Instances that share a backup folder should be
+  updated within the same week.
+- **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
+  details and in the people list column. Periods (jobs, organization members) use the
+  short month: “Sep 2023 – Dec 2, 2024”.
+
 ### Fixed
 
 - **Deleted for good means deleted:** a person purged from the trash leaves no card
@@ -15,7 +34,8 @@ breaking changes (always with a migration path for your data).
 - **Purging also removes what an import filled in on that person** (nickname, birthday,
   note …), and the daily clean-up removes photo files that no person uses (also those earlier
   merges and purges left behind), for good. Deleted
-  text is overwritten in the database file instead of staying in free pages.
+  text is overwritten in the database file instead of staying in free pages. Remnants
+  of what was deleted with earlier versions can remain in the file until that space is reused.
 - **Emptying the trash works after a space with an import history was in it.** Before,
   it failed with an error every time, and the photos of purged people stayed on disk.
   Files of purged items are now removed even if a later item fails.
@@ -35,19 +55,6 @@ breaking changes (always with a migration path for your data).
   says so. Switching AI off keeps the key for when you switch it on again for the same
   server.
 - **Calendar feeds of some spaces no longer name people of other spaces** in “via …”.
-- **Backups remember longer** — **please read: this changes which backups are deleted.**
-  The newest backup of each of the last 7 days, 4 weeks and 6 months is kept (before: the
-  newest 14, or the number you chose). If you had chosen more than 14, that number still
-  applies until you save the backup settings again; save only if you accept the new rule.
-  A backup is checked at the target before anything is deleted; after one that is much
-  smaller than the last good one nothing is deleted and Today says so (one button
-  confirms). New backup files carry the instance's id, so instances sharing a folder do
-  not delete each other's backups; only the app's own files are ever deleted. An empty
-  instance makes no scheduled backup. The “Keep backups” setting is gone. Old file names
-  without an id are only deleted once this instance has seven days of its own backups and
-  no other instance's files are in the folder. A copied `/data` folder has the same id:
-  give it its own backup folder. Instances that share a backup folder should be
-  updated within the same week.
 - **Restoring is safer:** never two at once; the instance must still be empty when the data
   is written; a failed restore removes only the photos it wrote itself and never touches
   existing files; a backup may not unpack to more than 512 MiB.
@@ -63,12 +70,6 @@ breaking changes (always with a migration path for your data).
   suffix (“Jana (Jani) Berger”, “(Jani)”).
 - Editing an organization link with a full date in English no longer reports the date
   as invalid.
-
-### Changed
-
-- **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
-  details and in the people list column. Periods (jobs, organization members) use the
-  short month: “Sep 2023 – Dec 2, 2024”.
 
 ### Under the hood
 

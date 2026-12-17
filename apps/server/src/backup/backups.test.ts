@@ -329,7 +329,7 @@ describe('automatic backups', () => {
   });
 });
 
-describe('rotation stops after a much smaller backup (0.3.10)', () => {
+describe('rotation stops after a much smaller backup (0.3.7)', () => {
   const webdav = (url: string) => ({
     kind: 'webdav',
     webdav: { url, username: 'backup', password: 'secret' },
@@ -406,7 +406,7 @@ describe('rotation stops after a much smaller backup (0.3.10)', () => {
   });
 });
 
-describe('rotation never loses good backups (0.3.10)', () => {
+describe('rotation never loses good backups (0.3.7)', () => {
   const webdav = (url: string) => ({
     kind: 'webdav',
     webdav: { url, username: 'backup', password: 'secret' },
@@ -631,7 +631,7 @@ describe('rotation never loses good backups (0.3.10)', () => {
   });
 });
 
-describe('last backup fixes (0.3.10)', () => {
+describe('last backup fixes (0.3.7)', () => {
   const webdav = (url: string) => ({
     kind: 'webdav',
     webdav: { url, username: 'backup', password: 'secret' },

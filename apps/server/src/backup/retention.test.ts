@@ -89,7 +89,7 @@ describe('backup retention (7 daily, 4 weekly, 6 monthly)', () => {
   });
 });
 
-describe('instance ids in backup names (0.3.10)', () => {
+describe('instance ids in backup names (0.3.7)', () => {
   const id = 'a1b2c3d4e5f6';
   const mine = `rekindly-2026-12-01T03-00-00Z-${id}.backup`;
   const other = 'rekindly-2026-12-01T03-00-00Z-ffffffffffff.backup';

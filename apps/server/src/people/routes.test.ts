@@ -285,7 +285,7 @@ describe('people', () => {
     expect(names(await list('?archived=true'))).toEqual(['Rüdiger Plöger']);
   });
 
-  it('the name filter finds what is shown: nickname in brackets and suffix (0.3.8)', async () => {
+  it('the name filter finds what is shown: nickname in brackets and suffix (0.3.7)', async () => {
     const created = await createPerson('Jana Müller');
     const jana = await t.json<Person>(
       t.request(`/api/v1/people/${created.id}`, {

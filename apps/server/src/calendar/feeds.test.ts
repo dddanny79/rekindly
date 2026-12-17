@@ -235,7 +235,7 @@ describe('calendar feeds', () => {
     expect((await t.app.request('/ics/guessing.ics')).status).toBe(404);
   });
 
-  it('a feed of some spaces does not name people of other spaces after "via" (0.3.9)', async () => {
+  it('a feed of some spaces does not name people of other spaces after "via" (0.3.7)', async () => {
     // Lea (Business, indirect contact with a birthday) is known through Paul (Private).
     const paul = await post<Person>('/people', {
       spaceId: t.privateSpace,
@@ -258,7 +258,7 @@ describe('calendar feeds', () => {
     expect(both).toContain('(über Paul Privat)');
   });
 
-  it("a limited feed keeps a covered person's follow-up; a note of another space shows no excerpt (0.3.9)", async () => {
+  it("a limited feed keeps a covered person's follow-up; a note of another space shows no excerpt (0.3.7)", async () => {
     const paul = await post<Person>('/people', {
       spaceId: t.privateSpace,
       firstName: 'Paul',

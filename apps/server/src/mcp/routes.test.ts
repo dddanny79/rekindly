@@ -129,7 +129,7 @@ describe('MCP server', () => {
     );
   });
 
-  it('a note filed in a space without AI permission never reaches the assistant (0.3.9)', async () => {
+  it('a note filed in a space without AI permission never reaches the assistant (0.3.7)', async () => {
     const { t, read, tom, secret } = await setup();
     // The note is filed under its first person (Business, not released), Tom is only linked.
     await t.json(
@@ -157,7 +157,7 @@ describe('MCP server', () => {
     expect(byName.text).not.toContain('GEHEIMNISXYZ');
   });
 
-  it('a note is visible only if its space and all its people are released (0.3.9)', async () => {
+  it('a note is visible only if its space and all its people are released (0.3.7)', async () => {
     const { t, read, tom, secret } = await setup();
     const entry = (json: object) =>
       t.json(t.request('/api/v1/entries', { method: 'POST', json }), 201);
@@ -171,7 +171,7 @@ describe('MCP server', () => {
     );
   });
 
-  it('hidden notes neither find a person nor hide a visible snippet (0.3.9)', async () => {
+  it('hidden notes neither find a person nor hide a visible snippet (0.3.7)', async () => {
     const { t, read, tom, secret } = await setup();
     const entry = (json: object) =>
       t.json(t.request('/api/v1/entries', { method: 'POST', json }), 201);
@@ -204,7 +204,7 @@ describe('MCP server', () => {
     expect(coffee).not.toContain('vertraulich');
   });
 
-  it('follow-ups made from a hidden note do not show their title (0.3.9)', async () => {
+  it('follow-ups made from a hidden note do not show their title (0.3.7)', async () => {
     const { t, read, secret } = await setup();
     const due = new Date().toISOString().slice(0, 10);
     await t.json(
@@ -233,7 +233,7 @@ describe('MCP server', () => {
     expect(today.text).not.toContain('GEHEIMTITEL');
   });
 
-  it('get_today gives the date of a visible contact only (0.3.9)', async () => {
+  it('get_today gives the date of a visible contact only (0.3.7)', async () => {
     const { t, read, tom, secret } = await setup();
     await t.json(
       t.request(`/api/v1/people/${tom.id}`, { method: 'PATCH', json: { contactEveryDays: 7 } }),
@@ -268,7 +268,7 @@ describe('MCP server', () => {
     expect(today.text).not.toContain('2025-02-06');
   });
 
-  it('get_today never says "never" for a person whose only contacts are hidden (0.3.9)', async () => {
+  it('get_today never says "never" for a person whose only contacts are hidden (0.3.7)', async () => {
     const { t, read, tom, secret } = await setup();
     await t.json(
       t.request(`/api/v1/people/${tom.id}`, { method: 'PATCH', json: { contactEveryDays: 7 } }),

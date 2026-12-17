@@ -65,7 +65,7 @@ export const backupConfigInputSchema = z.object({
   kind: z.enum(BACKUP_KINDS),
   hour: z.number().int().min(0).max(23),
   /**
-   * @deprecated Ignored since 0.3.10 (7 daily, 4 weekly and 6 monthly backups are kept);
+   * @deprecated Ignored since 0.3.7 (7 daily, 4 weekly and 6 monthly backups are kept);
    * still accepted so that older clients keep working.
    */
   keep: z.number().int().min(1).max(365).optional(),

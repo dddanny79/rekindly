@@ -129,7 +129,7 @@ describe('AI', () => {
     });
   });
 
-  it('the stored key is not sent to another provider or server (0.3.9)', async () => {
+  it('the stored key is not sent to another provider or server (0.3.7)', async () => {
     const { t, provider, configure } = await setup();
     await configure({ apiKey: 'sk-geheim' });
 
@@ -165,7 +165,7 @@ describe('AI', () => {
     expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: false });
   });
 
-  it('the key survives switching AI off and on, but only for the same target (0.3.9)', async () => {
+  it('the key survives switching AI off and on, but only for the same target (0.3.7)', async () => {
     const { t, provider, configure } = await setup();
     await configure({ apiKey: 'sk-geheim' });
     await t.json(t.request('/api/v1/ai', { method: 'PUT', json: { provider: 'off' } }));
@@ -184,7 +184,7 @@ describe('AI', () => {
     expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: false });
   });
 
-  it('a new key wins over clearApiKey in the same request (0.3.9)', async () => {
+  it('a new key wins over clearApiKey in the same request (0.3.7)', async () => {
     const { t, configure } = await setup();
     await t.json(configure({ apiKey: 'sk-alt' }));
     expect(
@@ -222,7 +222,7 @@ describe('AI', () => {
     expect(sent.messages[0].content).toContain('German');
   });
 
-  it('a note filed in a space without AI permission is never sent to the provider (0.3.9)', async () => {
+  it('a note filed in a space without AI permission is never sent to the provider (0.3.7)', async () => {
     const { t, post, jana, bea, provider, configure } = await setup(() => '- Jana Berger: Mag Tee');
     await configure({});
     // Filed under Bea (Business, not released); Jana is only linked.
@@ -245,7 +245,7 @@ describe('AI', () => {
     expect(provider.requests.map((r) => r.body).join('\n')).not.toContain('GEHEIMNISXYZ');
   });
 
-  it('hidden notes do not select the sources of an answer; facts need the whole note visible (0.3.9)', async () => {
+  it('hidden notes do not select the sources of an answer; facts need the whole note visible (0.3.7)', async () => {
     const { t, post, jana, bea, provider, configure } = await setup((body) =>
       body.includes('search words') ? 'Krebsdiagnose' : 'Keine Quelle [1]',
     );

@@ -57,7 +57,7 @@ async function source() {
 
 const filesDir = (t: App) => join(t.dataDir, 'files');
 
-describe('restoring (0.3.10)', () => {
+describe('restoring (0.3.7)', () => {
   it('never runs twice at once: the second is refused and the first is not harmed', async () => {
     const { exported, photo } = await source();
     const target = await app();

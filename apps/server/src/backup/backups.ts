@@ -29,7 +29,7 @@ interface StoredConfig {
   kind: 'webdav' | 's3';
   hour: number;
   /**
-   * Not used since 0.3.10 (see `retention.ts`), but always stored as a number so that an
+   * Not used since 0.3.7 (see `retention.ts`), but always stored as a number so that an
    * older version after a downgrade does not read a missing value as "keep nothing". A
    * value above the old default of 14 is still honoured until the settings are saved.
    */
@@ -118,7 +118,7 @@ export function backupSettings(db: Db): BackupSettings {
         }
       : null,
     hasPassphrase: !!stored?.passphrase,
-    // Before 0.3.10 the number of backups to keep could be set; above the old default of 14
+    // Before 0.3.7 the number of backups to keep could be set; above the old default of 14
     // it still counts (next to 7/4/6) until the settings are saved again.
     legacyKeep: stored?.keep && stored.keep > DEFAULT_KEEP ? stored.keep : null,
     status: readStatus(db),
