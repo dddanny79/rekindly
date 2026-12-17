@@ -5,7 +5,8 @@ import type { CreateAppPasswordResponse, Entry, Person, TrashItem } from '@app/s
 import { createSignedInApp, OWNER } from '../test/helpers';
 import { unfold } from './vcard';
 import { adoptKeptDates } from './inbound';
-import { davExtras, settings } from '../db/schema';
+import { davCards, davExtras, people, settings } from '../db/schema';
+import { purgeExpired } from '../trash/service';
 import { instanceSetting } from '../backup/service';
 import { log } from '../lib/log';
 import { DAV_INSTANCE_SETTING } from './sync-token';
@@ -805,5 +806,68 @@ describe('CardDAV keeps address books apart (0.3.5)', () => {
     expect([...statuses].sort()).toEqual([204, 412]);
     const after = await t.json<Person>(t.request(`/api/v1/people/${jana.id}`));
     expect(after.nickname).toBe(names[statuses.indexOf(204)]);
+  });
+
+  it('a purged person leaves no vCard text and no unknown lines, but devices still learn of the deletion (0.3.7)', async () => {
+    const jana = await person('Jana', 'Berger');
+    const client = await syncing(null);
+    // Lines a phone sent that the app has no field for.
+    t.db.insert(davExtras).values({ personId: jana.id, lines: 'X-SECRET:geheim' }).run();
+    await t.request(`/api/v1/people/${jana.id}`, { method: 'DELETE' });
+    await client.changes();
+    const row = () => t.db.select().from(davCards).where(eq(davCards.personId, jana.id)).get();
+    // In the trash, the card is a tombstone; the person can still come back.
+    expect(row()?.deleted).toBe(true);
+
+    await t.request(`/api/v1/trash/person/${jana.id}`, { method: 'DELETE' });
+
+    const tombstone = row()!;
+    expect(tombstone).toMatchObject({ deleted: true, vcard: '', etag: '', photoFileId: null });
+    expect(JSON.stringify(tombstone)).not.toContain('Berger');
+    expect(t.db.select().from(davExtras).where(eq(davExtras.personId, jana.id)).all()).toEqual([]);
+    // Still in the book of its space, so every device learns it is gone.
+    expect(tombstone.spaceHistory).toContain(t.businessSpace);
+  });
+
+  it('a device that was offline during the deletion and the purge still gets the removal (0.3.7)', async () => {
+    const jana = await person('Jana', 'Berger');
+    const phone = await syncing(null);
+    const before = phone.token;
+    await t.request(`/api/v1/people/${jana.id}`, { method: 'DELETE' });
+    await t.request(`/api/v1/trash/person/${jana.id}`, { method: 'DELETE' });
+    const res = await phone.report(before);
+    expect(res.status).toBe(207);
+    expect(res.xml).toContain(
+      `<d:href>${href(jana.id)}</d:href><d:status>HTTP/1.1 404 Not Found</d:status>`,
+    );
+  });
+
+  it('empties leftovers of people purged before 0.3.7 with the daily clean-up (0.3.7)', async () => {
+    const jana = await person('Jana', 'Berger');
+    await syncing(null);
+    await t.request(`/api/v1/people/${jana.id}`, { method: 'DELETE' });
+    // The state older versions left: person row gone, card text and extras still there.
+    t.db.insert(davExtras).values({ personId: jana.id, lines: 'X-SECRET:geheim' }).run();
+    t.db
+      .update(davCards)
+      .set({ vcard: 'BEGIN:VCARD\nFN:Jana Berger\nEND:VCARD' })
+      .where(eq(davCards.personId, jana.id))
+      .run();
+    t.db.$client.pragma('foreign_keys = OFF');
+    t.db.delete(people).where(eq(people.id, jana.id)).run();
+    t.db.$client.pragma('foreign_keys = ON');
+
+    await purgeExpired(t.db, t.dataDir);
+    expect(t.db.select().from(davCards).where(eq(davCards.personId, jana.id)).get()).toMatchObject({
+      deleted: true,
+      vcard: '',
+    });
+    expect(t.db.select().from(davExtras).all()).toEqual([]);
+    // A card of a person who is still there is left alone.
+    const tom = await person('Tom', 'Weber');
+    await purgeExpired(t.db, t.dataDir);
+    expect(
+      t.db.select().from(davCards).where(eq(davCards.personId, tom.id)).get()?.vcard,
+    ).toContain('Weber');
   });
 });

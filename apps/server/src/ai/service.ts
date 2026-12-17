@@ -11,7 +11,9 @@ import { search } from '../search/service';
 import { aiConfig } from './config';
 import {
   aiSpaces,
+  aiSearchScope,
   allowedPerson,
+  entryAllowed,
   NotAllowedError,
   personBriefing,
   type ContextOptions,
@@ -52,6 +54,8 @@ export async function summarizePerson(ctx: AiContext, personId: string): Promise
 export async function suggestFacts(ctx: AiContext, entryId: string): Promise<AiFactSuggestion[]> {
   const entry = getEntry(ctx.db, entryId);
   const allowed = aiSpaces(ctx.db);
+  // The note's space and the spaces of all its people must be allowed.
+  if (!entryAllowed(ctx.db, entry.id, allowed)) throw new DomainError(403, 'ai_not_allowed');
   const people = entry.people
     .filter((ref) => allowed.has(ref.spaceId))
     .map((ref) => allowedPerson(ctx.db, ref.id, allowed));
@@ -132,9 +136,10 @@ export async function ask(ctx: AiContext, question: string): Promise<AiAskRespon
   const words = [
     ...new Set([...keywords(question), ...keywords(expanded)].map((w) => w.toLowerCase())),
   ];
+  const scope = aiSearchScope(ctx.db, allowed);
   const score = new Map<string, number>();
   for (const word of words.slice(0, 16)) {
-    const { results } = search(ctx.db, { q: word, type: 'person', limit: 20 });
+    const { results } = search(ctx.db, { q: word, type: 'person', limit: 20 }, scope);
     results.forEach((r, i) => {
       if (r.type === 'person' && allowed.has(r.spaceId))
         score.set(r.id, (score.get(r.id) ?? 0) + 20 - i);

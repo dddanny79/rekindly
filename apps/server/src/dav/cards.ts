@@ -20,6 +20,28 @@ import { buildVcard, type CardData } from './vcard';
 type PersonRow = typeof people.$inferSelect;
 type CardRow = typeof davCards.$inferSelect;
 
+/**
+ * A purged person leaves nothing but a content-free tombstone: the name, UID and
+ * change number stay so that devices that were offline still learn of the removal.
+ */
+export function emptyCard(db: Db, personId: string) {
+  db.update(davCards)
+    .set({ vcard: '', etag: '', photoFileId: null, clientPhotoHash: null })
+    .where(eq(davCards.personId, personId))
+    .run();
+  db.delete(davExtras).where(eq(davExtras.personId, personId)).run();
+}
+
+/** Tombstones and unknown lines of people who are gone for good (older versions kept them). */
+export function sweepPurgedPeople(db: Db) {
+  const gone = sql`not exists (select 1 from people where people.id = person_id)`;
+  db.update(davCards)
+    .set({ vcard: '', etag: '', photoFileId: null, clientPhotoHash: null })
+    .where(and(eq(davCards.deleted, true), sql`${davCards.vcard} <> ''`, gone))
+    .run();
+  db.delete(davExtras).where(gone).run();
+}
+
 /** Only contacts are synced: no indirect contacts, nothing archived or trashed. */
 export const isSynced = (p: PersonRow | undefined): p is PersonRow =>
   !!p && !p.deletedAt && !p.archivedAt && p.listed;
@@ -173,6 +195,8 @@ export function rebuildCards(db: Db, orgs: OrgIndex, personIds: string[]) {
             .where(eq(davCards.personId, id))
             .run();
         }
+        // Purged for good (the row is gone): nothing of the person stays in the card.
+        if (!person) emptyCard(db, id);
         continue;
       }
       const uid = card?.uid ?? id;

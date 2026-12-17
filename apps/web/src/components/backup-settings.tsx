@@ -28,6 +28,7 @@ function Status({ settings }: { settings: BackupSettings }) {
   const { t } = useTranslation();
   const when = useDateTime();
   const run = useWrite(backupApi.run, { invalidate: [['backup'], ['today']] });
+  const resume = useWrite(backupApi.resumeRotation, { invalidate: [['backup'], ['today']] });
   const s = settings.status;
   const failed = s.lastErrorAt && (!s.lastSuccessAt || s.lastErrorAt > s.lastSuccessAt);
   return (
@@ -52,6 +53,31 @@ function Status({ settings }: { settings: BackupSettings }) {
         {failed && (
           <div className="mt-1 font-semibold text-signal break-words">
             {t('backup.lastFailed', { date: when(s.lastErrorAt!) })} {s.lastError}
+          </div>
+        )}
+        {s.rotationPausedAt && (
+          <div className="mt-1 text-signal break-words">
+            {t('backup.warningPaused', { date: when(s.rotationPausedAt) })}{' '}
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              disabled={resume.isPending}
+              onClick={() => resume.mutate(undefined)}
+            >
+              {t('backup.pausedConfirm')}
+            </Button>
+            <FormMessage tone="error">
+              {resume.isError && errorMessage(t, resume.error)}
+            </FormMessage>
+          </div>
+        )}
+        {s.rotationUnverified && (
+          <div className="mt-1 text-signal break-words">{t('backup.unverified')}</div>
+        )}
+        {s.rotationError && (
+          <div className="mt-1 text-signal break-words">
+            {t('backup.rotationFailed')} {s.rotationError}
           </div>
         )}
       </div>
@@ -110,8 +136,14 @@ function RemoteBackups() {
                   {f.modified ? when(f.modified) : f.name}
                   <span className="text-muted-foreground">
                     {' '}
-                    · {Math.max(1, Math.round(f.size / 1024))} KB
+                    {f.size !== null && <> · {Math.max(1, Math.round(f.size / 1024))} KB</>}
                   </span>
+                  {f.thisServer !== null && (
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · {t(f.thisServer ? 'backup.fromThisServer' : 'backup.fromOtherServer')}
+                    </span>
+                  )}
                 </span>
                 {status?.empty && !done && (
                   <Button size="xs" variant="secondary" onClick={() => setChosen(f.name)}>
@@ -163,6 +195,11 @@ export function BackupSettingsSection() {
   return (
     <SettingsSection title={t('backup.title')} lead={t('backup.lead')}>
       {settings.configured && <Status settings={settings} />}
+      {settings.legacyKeep && (
+        <p className="mb-3 text-sm text-foreground-2">
+          {t('backup.legacyKeep', { count: settings.legacyKeep })}
+        </p>
+      )}
       <BackupForm settings={settings} />
       {settings.configured && <RemoteBackups />}
     </SettingsSection>
@@ -174,7 +211,6 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
   const [kind, setKind] = useState<Kind>(settings.kind);
   const [enabled, setEnabled] = useState(settings.configured ? settings.enabled : true);
   const [hour, setHour] = useState(settings.hour);
-  const [keep, setKeep] = useState(String(settings.keep));
   const [dav, setDav] = useState({
     url: settings.webdav?.url ?? '',
     username: settings.webdav?.username ?? '',
@@ -214,7 +250,6 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
       enabled,
       kind,
       hour,
-      keep: Math.max(1, Number(keep) || 14),
       ...(passphrase ? { passphrase } : {}),
       ...(kind === 'webdav'
         ? {
@@ -348,7 +383,7 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
         </FormField>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <FormField label={t('backup.hour')}>
+        <FormField label={t('backup.hour')} hint={t('backup.retention')}>
           <Select value={String(hour)} onChange={(e) => setHour(Number(e.target.value))}>
             {Array.from({ length: 24 }, (_, h) => (
               <option key={h} value={h}>
@@ -356,15 +391,6 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
               </option>
             ))}
           </Select>
-        </FormField>
-        <FormField label={t('backup.keep')}>
-          <Input
-            type="number"
-            min={1}
-            max={365}
-            value={keep}
-            onChange={(e) => setKeep(e.target.value)}
-          />
         </FormField>
       </div>
       <FormMessage tone="error">

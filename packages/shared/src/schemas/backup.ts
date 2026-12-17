@@ -8,6 +8,18 @@ export const backupStatusSchema = z.object({
   lastErrorAt: isoDateTimeSchema.nullable(),
   lastFile: z.string().nullable(),
   lastSize: z.number().int().nullable(),
+  /**
+   * Set when the last backup was much smaller than the one before: older backups are then
+   * kept instead of rotated out until the size is normal again or the user confirms it.
+   */
+  rotationPausedAt: isoDateTimeSchema.nullable().default(null),
+  rotationPausedFile: z.string().nullable().default(null),
+  /** Size of the backup the smaller ones are compared with (bytes). */
+  rotationReferenceSize: z.number().int().nullable().default(null),
+  /** The last backup went through, but old ones could not be deleted (e.g. append-only target). */
+  rotationError: z.string().nullable().default(null),
+  /** The new backup is at the target but its size could not be checked: nothing was cleaned up. */
+  rotationUnverified: z.boolean().default(false),
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
@@ -20,8 +32,6 @@ export const backupSettingsSchema = z.object({
   kind: z.enum(BACKUP_KINDS),
   /** Local hour (server time zone) from which the nightly backup runs. */
   hour: z.number().int(),
-  /** Number of backups kept at the target. */
-  keep: z.number().int(),
   webdav: z.object({ url: z.string(), username: z.string(), hasPassword: z.boolean() }).nullable(),
   s3: z
     .object({
@@ -34,6 +44,11 @@ export const backupSettingsSchema = z.object({
     })
     .nullable(),
   hasPassphrase: z.boolean(),
+  /**
+   * A “keep N” (N above the old default of 14) from before 7/4/6 is still honoured until
+   * the settings are saved again.
+   */
+  legacyKeep: z.number().int().nullable().default(null),
   status: backupStatusSchema,
 });
 export type BackupSettings = z.infer<typeof backupSettingsSchema>;
@@ -49,7 +64,11 @@ export const backupConfigInputSchema = z.object({
   enabled: z.boolean(),
   kind: z.enum(BACKUP_KINDS),
   hour: z.number().int().min(0).max(23),
-  keep: z.number().int().min(1).max(365),
+  /**
+   * @deprecated Ignored since 0.3.7 (7 daily, 4 weekly and 6 monthly backups are kept);
+   * still accepted so that older clients keep working.
+   */
+  keep: z.number().int().min(1).max(365).optional(),
   passphrase: z.string().min(8).max(200).optional(),
   webdav: z
     .object({
@@ -73,8 +92,11 @@ export type BackupConfigInput = z.infer<typeof backupConfigInputSchema>;
 
 export const backupFileSchema = z.object({
   name: z.string(),
-  size: z.number().int(),
+  /** `null` if the target does not report one. */
+  size: z.number().int().nullable(),
   modified: isoDateTimeSchema.nullable(),
+  /** Only set when backups of several servers are in the folder: made by this server? */
+  thisServer: z.boolean().nullable().default(null),
 });
 export type BackupFile = z.infer<typeof backupFileSchema>;
 
@@ -87,5 +109,5 @@ export const restoreBackupRequestSchema = z.object({
 
 /** Today page: a failed or long overdue automatic backup. */
 export const backupWarningSchema = z
-  .object({ state: z.enum(['failed', 'stale']), at: isoDateTimeSchema })
+  .object({ state: z.enum(['failed', 'stale', 'paused']), at: isoDateTimeSchema })
   .nullable();

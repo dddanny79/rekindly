@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, isNull, lt, type SQL } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import {
   entryExcerpt,
@@ -12,6 +12,8 @@ import {
   addresses,
   affiliations,
   contactPoints,
+  contactImportItems,
+  contactImports,
   entries,
   entryPeople,
   facts,
@@ -28,6 +30,7 @@ import {
   spaces,
   tags,
 } from '../db/schema';
+import { emptyCard, sweepPurgedPeople } from '../dav/cards';
 import { fileUrl, purgeFile, trashPhoto } from '../files/service';
 import { nowIso } from '../lib/sql';
 import { DomainError, notFound } from '../lib/errors';
@@ -193,6 +196,14 @@ const KINDS: Record<TrashKind, Kind> = {
     purge: (db, row) => {
       db.delete(fieldValues).where(eq(fieldValues.targetId, row.id)).run();
       db.delete(people).where(eq(people.id, row.id)).run();
+      // Nothing of the person stays in the CardDAV cache, only the tombstone.
+      emptyCard(db, row.id);
+      // Values an import filled in on this person stay nowhere.
+      db.delete(contactImportItems)
+        .where(
+          and(eq(contactImportItems.tableName, 'people'), eq(contactImportItems.rowId, row.id)),
+        )
+        .run();
       removeOrphanEntries(db);
       // The photo and earlier photos in the trash go along (unless someone else uses one).
       const earlier = db
@@ -507,6 +518,8 @@ const KINDS: Record<TrashKind, Kind> = {
           db.select({ n: count() }).from(table).where(eq(table.spaceId, row.id)).get()!.n > 0,
       );
       if (used) throw new DomainError(409, 'space_not_empty');
+      // Its import history (items go with it) would keep pointing at the space.
+      db.delete(contactImports).where(eq(contactImports.spaceId, row.id)).run();
       db.delete(spaces).where(eq(spaces.id, row.id)).run();
       return [];
     },
@@ -560,33 +573,89 @@ export async function purgeTrash(db: Db, dataDir: string, before?: string) {
   let purged = 0;
   let kept = 0;
   const files: string[] = [];
-  // Owners first: their purge takes dependent rows along.
-  for (const def of Object.values(KINDS)) {
-    const condition: SQL = before
-      ? and(trashed(def.table), lt(def.table.deletedAt, before))!
-      : trashed(def.table);
-    for (const row of db.select().from(def.table).where(condition).all() as Row[]) {
-      // Gone already through an owner purged before.
-      if (!db.select({ id: def.table.id }).from(def.table).where(eq(def.table.id, row.id)).get())
-        continue;
-      try {
-        files.push(...db.transaction(() => def.purge(db, row)));
-        purged++;
-      } catch (error) {
-        if (!(error instanceof DomainError)) throw error;
-        kept++;
+  try {
+    // Owners first: their purge takes dependent rows along.
+    for (const def of Object.values(KINDS)) {
+      const condition: SQL = before
+        ? and(trashed(def.table), lt(def.table.deletedAt, before))!
+        : trashed(def.table);
+      for (const row of db.select().from(def.table).where(condition).all() as Row[]) {
+        // Gone already through an owner purged before.
+        if (!db.select({ id: def.table.id }).from(def.table).where(eq(def.table.id, row.id)).get())
+          continue;
+        try {
+          files.push(...db.transaction(() => def.purge(db, row)));
+          purged++;
+        } catch (error) {
+          if (!(error instanceof DomainError)) throw error;
+          kept++;
+        }
       }
     }
+  } finally {
+    // Whatever failed above, the files of purges that were committed go away with them.
+    await removeFiles(db, dataDir, files);
   }
-  await removeFiles(db, dataDir, files);
   return { purged, kept };
 }
 
 /** The daily job: purge everything older than the retention period. */
 export async function purgeExpired(db: Db, dataDir: string, now = new Date()) {
   const before = new Date(now.getTime() - TRASH_RETENTION_DAYS * DAY).toISOString();
-  const result = await purgeTrash(db, dataDir, before);
-  return { ...result, purged: result.purged + purgeDeletedThemes(db, before) };
+  let result: Awaited<ReturnType<typeof purgeTrash>> | undefined;
+  let failure: unknown;
+  try {
+    result = await purgeTrash(db, dataDir, before);
+  } catch (error) {
+    failure = error;
+  }
+  // Each of the rest runs whatever happened before: old themes, and what earlier versions
+  // or a crash left behind. The first error is the one that is thrown; later ones are logged.
+  const later = (error: unknown, what: string) => {
+    log.error(`${what} failed`, error);
+    failure ??= error;
+  };
+  let themesPurged = 0;
+  try {
+    themesPurged = purgeDeletedThemes(db, before);
+  } catch (error) {
+    later(error, 'trash theme purge');
+  }
+  try {
+    await sweepLeftovers(db, dataDir, now);
+  } catch (error) {
+    later(error, 'trash clean-up');
+  }
+  if (failure) throw failure;
+  return { ...result!, purged: result!.purged + themesPurged };
+}
+
+/** Photo files younger than this may still belong to an upload in progress. */
+const ORPHAN_FILE_AGE_MS = DAY;
+
+/**
+ * Leftovers of purged people: unknown vCard lines and card text in the CardDAV cache,
+ * the values an import filled in, and photo files no person uses and no trash holds.
+ */
+async function sweepLeftovers(db: Db, dataDir: string, now: Date) {
+  sweepPurgedPeople(db);
+  db.run(
+    sql`delete from contact_import_items where table_name = 'people'
+        and not exists (select 1 from people where people.id = contact_import_items.row_id)`,
+  );
+  const cutoff = new Date(now.getTime() - ORPHAN_FILE_AGE_MS).toISOString();
+  const orphans = db
+    .select({ id: files.id })
+    .from(files)
+    .where(
+      and(
+        isNull(files.deletedAt),
+        lt(files.createdAt, cutoff),
+        sql`not exists (select 1 from people where people.photo_file_id = files.id)`,
+      ),
+    )
+    .all();
+  for (const { id } of orphans) await purgeFile(db, dataDir, id);
 }
 
 /** Runs `purgeExpired` now and then once a day. */

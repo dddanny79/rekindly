@@ -234,4 +234,75 @@ describe('calendar feeds', () => {
     expect((await t.app.request(new URL(business.created.url).pathname)).status).toBe(404);
     expect((await t.app.request('/ics/guessing.ics')).status).toBe(404);
   });
+
+  it('a feed of some spaces does not name people of other spaces after "via" (0.3.7)', async () => {
+    // Lea (Business, indirect contact with a birthday) is known through Paul (Private).
+    const paul = await post<Person>('/people', {
+      spaceId: t.privateSpace,
+      firstName: 'Paul',
+      lastName: 'Privat',
+    });
+    const rel = await post<{ person: { id: string } }>(`/people/${paul.id}/relationships`, {
+      newPerson: { firstName: 'Lea', lastName: 'Geschaeft', spaceId: t.businessSpace },
+      typeId: t.typeId('parent'),
+      reverse: true,
+    });
+    await patch(`/people/${rel.person.id}`, { birthday: '2008-03-08', spaceId: t.businessSpace });
+
+    const work = (await feed({ spaceIds: [t.businessSpace], birthdays: 'all' })).lines.join('\n');
+    expect(work).toContain('Geburtstag: Lea Geschaeft');
+    expect(work).not.toContain('Paul');
+    expect(work).not.toContain('über');
+    // A feed that sees both spaces still says who the contact is known through.
+    const both = (await feed({ birthdays: 'all' })).lines.join('\n');
+    expect(both).toContain('(über Paul Privat)');
+  });
+
+  it("a limited feed keeps a covered person's follow-up; a note of another space shows no excerpt (0.3.7)", async () => {
+    const paul = await post<Person>('/people', {
+      spaceId: t.privateSpace,
+      firstName: 'Paul',
+      lastName: 'Privat',
+    });
+    const lea = await post<Person>('/people', {
+      spaceId: t.businessSpace,
+      firstName: 'Lea',
+      lastName: 'Geschaeft',
+    });
+    // Filed in Private (Paul first) and also naming Lea of Business: the feed of Private
+    // shows the follow-up with its title, as the user's own calendar always did.
+    await post('/entries', {
+      kind: 'call',
+      bodyMd: 'NOTIZTEXT mit Lea',
+      personIds: [paul.id, lea.id],
+      reminder: { dueOn: inDays(2) },
+    });
+    const privateFeed = (await feed({ spaceIds: [t.privateSpace] })).lines.join('\n');
+    expect(privateFeed).toContain('NOTIZTEXT');
+    // The Business feed does not cover Paul: no event.
+    expect((await feed({ spaceIds: [t.businessSpace] })).lines.join('\n')).not.toContain(
+      'NOTIZTEXT',
+    );
+
+    // A note filed in Business whose first person later moved to Private: the Private feed
+    // still has the follow-up (the person is covered), but only as a neutral line.
+    const ben = await post<Person>('/people', {
+      spaceId: t.businessSpace,
+      firstName: 'Ben',
+      lastName: 'Wechsel',
+    });
+    await post('/entries', {
+      kind: 'call',
+      bodyMd: 'GESCHAEFTSTEXT kuendigen',
+      personIds: [ben.id],
+      reminder: { dueOn: inDays(3) },
+    });
+    await patch(`/people/${ben.id}`, { spaceId: t.privateSpace });
+    const moved = (await feed({ spaceIds: [t.privateSpace] })).lines.join('\n');
+    expect(moved).not.toContain('GESCHAEFTSTEXT');
+    expect(moved).toContain('SUMMARY:Wiedervorlage – Ben Wechsel');
+    expect(moved).toContain(`/people/${ben.id}`);
+    // A feed with all spaces shows the title.
+    expect((await feed({})).lines.join('\n')).toContain('GESCHAEFTSTEXT');
+  });
 });

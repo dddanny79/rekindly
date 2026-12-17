@@ -8,7 +8,8 @@ import { PageHeader } from '@/components/page-header';
 import { ReminderRow } from '@/components/person/briefing';
 import { useDayText } from '@/lib/day-text';
 import { Button } from '@/components/ui/button';
-import { dismissSyncDeletions, todayQuery } from '@/lib/data';
+import { backupApi, dismissSyncDeletions, todayQuery } from '@/lib/data';
+import { errorMessage } from '@/lib/errors';
 import { fromDateOnly, toDateOnly } from '@/lib/dates';
 import { relatedToText } from '@/lib/labels';
 import { useSelectedSpace } from '@/lib/space-selection';
@@ -104,6 +105,14 @@ export function TodayPage(): ReactElement {
     mutationFn: dismissSyncDeletions,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['today'] }),
   });
+  const resumeRotation = useMutation({
+    mutationFn: backupApi.resumeRotation,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
+        queryClient.invalidateQueries({ queryKey: ['backup'] }),
+      ]),
+  });
   const colorOf = (id: string) => spaces.find((s) => s.id === id)?.color;
   const shortDate = (value: Date) =>
     new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit' }).format(value);
@@ -153,11 +162,28 @@ export function TodayPage(): ReactElement {
           <span className="font-semibold text-signal">
             {data.backup.state === 'failed'
               ? t('backup.warningFailed', { date: dateTime(data.backup.at) })
-              : t('backup.warningStale', { date: dateTime(data.backup.at) })}
+              : data.backup.state === 'paused'
+                ? t('backup.warningPaused', { date: dateTime(data.backup.at) })
+                : t('backup.warningStale', { date: dateTime(data.backup.at) })}
           </span>{' '}
+          {data.backup.state === 'paused' && (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              className="mr-2"
+              disabled={resumeRotation.isPending}
+              onClick={() => resumeRotation.mutate()}
+            >
+              {t('backup.pausedConfirm')}
+            </Button>
+          )}
           <Link to="/settings/data" className="underline">
             {t('backup.warningLink')}
           </Link>
+          {resumeRotation.isError && (
+            <span className="ml-2 text-destructive">{errorMessage(t, resumeRotation.error)}</span>
+          )}
         </p>
       )}
 

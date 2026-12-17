@@ -14,6 +14,7 @@ export const de: Translations = {
     removeNamed: '{{name}} entfernen',
     empty: 'leer',
     loading: 'Wird geladen …',
+    tryAgain: 'Erneut versuchen',
     more: 'Mehr',
     new: 'neu',
     optional: 'Optional',
@@ -510,7 +511,8 @@ export const de: Translations = {
       'Backups werden mit diesem Passwort verschlüsselt, bevor sie den Server verlassen. Ohne es lässt sich ein Backup nicht wiederherstellen — bewahre es getrennt auf, z. B. im Passwortmanager.',
     mismatch: 'Die Backup-Passwörter stimmen nicht überein.',
     hour: 'Uhrzeit',
-    keep: 'Backups aufbewahren',
+    retention:
+      'Aufbewahrt wird jeweils das neueste Backup der letzten 7 Tage, 4 Wochen und 6 Monate.',
     saved: 'Gespeichert.',
     test: 'Verbindung testen',
     testing: 'Teste …',
@@ -526,6 +528,17 @@ export const de: Translations = {
     restored: 'Wiederhergestellt. Du kannst die Instanz jetzt wie gewohnt nutzen.',
     warningFailed: 'Die automatische Sicherung ist fehlgeschlagen ({{date}}).',
     warningStale: 'Das letzte Backup ist älter als drei Tage ({{date}}).',
+    warningPaused:
+      'Das neueste Backup ist deutlich kleiner als das davor ({{date}}). Ältere Backups bleiben erhalten, bis du bestätigst.',
+    pausedConfirm: 'Die kleinere Größe stimmt',
+    fromThisServer: 'Von diesem Server',
+    fromOtherServer: 'Von einem anderen Server',
+    unverified:
+      'Das neueste Backup liegt am Ziel, aber seine Größe ließ sich nicht prüfen. Deshalb wurden keine alten Backups aufgeräumt.',
+    rotationFailed:
+      'Alte Backups konnten am Ziel nicht entfernt werden; das neue Backup ist sicher.',
+    legacyKeep:
+      'Deine frühere Einstellung, die neuesten {{count}} Backups aufzubewahren, gilt neben 7 Tagen, 4 Wochen und 6 Monaten weiter, bis du diese Einstellungen erneut speicherst. Danach bleiben nur 7 Tage, 4 Wochen und 6 Monate erhalten.',
     warningLink: 'Sicherung prüfen',
   },
   import: {
@@ -703,6 +716,10 @@ export const de: Translations = {
     modelHint: 'Wie der Server es nennt, z. B. qwen3-8b, llama3.1, gpt-4.1-mini.',
     apiKey: 'API-Key',
     apiKeyOptional: 'API-Key (für LM Studio und Ollama nicht nötig)',
+    keyNotKept:
+      'Der gespeicherte Schlüssel gilt nur für den Anbieter und Server, für den er eingegeben wurde. Gib ihn für diesen Anbieter und Server neu ein.',
+    keyKeptIfSame:
+      'Ein Schlüssel ist gespeichert. Er wird nur wieder verwendet, wenn du denselben Anbieter und Server wählst wie zuvor; sonst gib ihn neu ein.',
     testOk: 'Verbindung funktioniert. Antwort: {{reply}}',
     statusLocal: 'Lokales Modell unter {{target}}: Die Daten bleiben in deinem Netz.',
     statusCloud: 'Cloud: Daten freigegebener Bereiche gehen an {{target}}.',
@@ -1346,6 +1363,8 @@ export const de: Translations = {
     invalid_export: 'Das ist keine vollständige Exportdatei dieser App.',
     export_too_new: 'Dieser Export stammt aus einer neueren Version. Aktualisiere zuerst die App.',
     not_empty: 'Der Import geht nur in eine Instanz ohne Personen, Organisationen und Einträge.',
+    restore_in_progress: 'Eine Wiederherstellung läuft bereits. Warte, bis sie fertig ist.',
+    backup_too_large: 'Dieses Backup enthält mehr Daten, als die App wiederherstellen kann.',
     wrong_passphrase: 'Das Backup-Passwort ist falsch.',
     backup_passphrase_required: 'Lege ein Backup-Passwort fest (mindestens 8 Zeichen).',
     backup_target_required:

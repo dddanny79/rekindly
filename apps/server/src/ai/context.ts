@@ -5,8 +5,9 @@
 import { getAccountRow } from '../auth/account';
 import type { Db } from '../db/client';
 import { spaces } from '../db/schema';
-import { listEntries } from '../entries/service';
+import { lastContactOf, listEntriesForAi, visibleEntryIds } from '../entries/service';
 import { notDeleted } from '../lib/sql';
+import type { SearchScope } from '../search/service';
 import { getPerson } from '../people/service';
 import { type Person, personDateLabel } from '@app/shared';
 
@@ -58,6 +59,33 @@ export function aiSpaces(db: Db): Map<string, string> {
   );
 }
 
+/**
+ * The follow-ups an AI may see: those made from a note (`entryId`) only if the note
+ * itself is visible (its space and the spaces of all its people are allowed). The title
+ * of such a follow-up is often the start of the note. A note that was purged leaves no link
+ * behind, so its follow-ups stay.
+ */
+export function visibleReminders<T extends { entryId: string | null }>(
+  db: Db,
+  items: T[],
+  allowed: Map<string, string>,
+): T[] {
+  const ids = items.map((r) => r.entryId).filter((id): id is string => !!id);
+  if (!ids.length) return items;
+  const visible = visibleEntryIds(db, ids, [...allowed.keys()]);
+  return items.filter((r) => !r.entryId || visible.has(r.entryId));
+}
+
+/** Search that leaves out words of notes the AI may not see. */
+export const aiSearchScope = (db: Db, allowed: Map<string, string>): SearchScope => ({
+  spaceIds: [...allowed.keys()],
+  visibleEntries: (ids) => visibleEntryIds(db, ids, [...allowed.keys()]),
+});
+
+/** Whether the AI may see this note (its space and all its people allowed). */
+export const entryAllowed = (db: Db, entryId: string, allowed: Map<string, string>) =>
+  visibleEntryIds(db, [entryId], [...allowed.keys()]).has(entryId);
+
 /** A person or space the AI may not see: to the caller it does not exist. */
 export class NotAllowedError extends Error {}
 
@@ -82,9 +110,12 @@ export function personBriefing(ctx: ContextOptions, person: Person, spaceName: s
   const locale: Locale = getAccountRow(ctx.db)?.locale === 'de' ? 'de' : 'en';
   const label = (ref: { name: string | null; nameKey: string | null }) =>
     ref.name ?? SEEDED[locale][ref.nameKey ?? ''] ?? ref.nameKey ?? '';
-  const entries = listEntries(ctx.db, { personId: person.id, limit: 15 }).filter(
-    (e) => e.source === 'user',
-  );
+  // A note reaches the AI only if its space and the spaces of all its people are allowed.
+  const allowed = aiSpaces(ctx.db);
+  const spaceIds = [...allowed.keys()];
+  const entries = listEntriesForAi(ctx.db, person.id, spaceIds, 15);
+  const lastContact = lastContactOf(ctx.db, person.id, spaceIds);
+  const reminders = visibleReminders(ctx.db, person.reminders, allowed);
   const parts = [
     `# ${person.displayName}`,
     person.summary,
@@ -119,8 +150,8 @@ export function personBriefing(ctx: ContextOptions, person: Person, spaceName: s
       ),
       line(
         'Last contact',
-        person.lastContact &&
-          `${day(person.lastContact.occurredAt)} (${person.lastContact.kind}): ${person.lastContact.excerpt}`,
+        lastContact &&
+          `${day(lastContact.occurredAt)} (${lastContact.kind}): ${lastContact.excerpt}`,
       ),
       line('Tags', person.tags.map((t) => t.name).join(', ')),
       line('Indirect contact', person.listed ? null : 'yes (known through someone else)'),
@@ -143,8 +174,8 @@ export function personBriefing(ctx: ContextOptions, person: Person, spaceName: s
     person.questions.length
       ? `## Ask next time\n${person.questions.map((q) => `- ${q.text}`).join('\n')}`
       : null,
-    person.reminders.length
-      ? `## Open follow-ups\n${person.reminders.map((r) => `- ${r.dueOn}: ${r.title}`).join('\n')}`
+    reminders.length
+      ? `## Open follow-ups\n${reminders.map((r) => `- ${r.dueOn}: ${r.title}`).join('\n')}`
       : null,
     person.relationships.length
       ? `## Relationships\n${person.relationships.map((r) => `- ${label(r.label)}: ${r.person.displayName} (id ${r.person.id})`).join('\n')}`

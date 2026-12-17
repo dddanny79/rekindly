@@ -4,7 +4,8 @@ import { XMLParser } from 'fast-xml-parser';
 /** A backup file at the target. */
 export interface RemoteFile {
   name: string;
-  size: number;
+  /** `null` when the target reports no size; 0 is a reported size (an empty file). */
+  size: number | null;
   modified: string | null;
 }
 
@@ -14,6 +15,13 @@ export interface BackupTarget {
   list(): Promise<RemoteFile[]>;
   get(name: string): Promise<Buffer>;
   remove(name: string): Promise<void>;
+}
+
+/** A size as the target reported it; `null` if it did not say (or not a number). */
+function sizeOf(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 /** A failed request to the target, with a message meant for the user. */
@@ -104,7 +112,7 @@ export function webdavTarget(config: WebdavConfig): BackupTarget {
           return [
             {
               name,
-              size: Number(props?.getcontentlength ?? 0),
+              size: sizeOf(props?.getcontentlength),
               modified: props?.getlastmodified
                 ? new Date(String(props.getlastmodified)).toISOString()
                 : null,
@@ -263,7 +271,7 @@ export function s3Target(config: S3Config): BackupTarget {
           if (!isBackupName(name)) continue;
           files.push({
             name,
-            size: Number(item.Size ?? 0),
+            size: sizeOf(item.Size),
             modified: item.LastModified ? new Date(item.LastModified).toISOString() : null,
           });
         }

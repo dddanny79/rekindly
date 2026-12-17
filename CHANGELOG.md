@@ -6,6 +6,78 @@ breaking changes (always with a migration path for your data).
 
 ## [Unreleased]
 
+### Changed
+
+- **Backups remember longer** — **please read: this changes which backups are deleted.**
+  The newest backup of each of the last 7 days, 4 weeks and 6 months is kept (before: the
+  newest 14, or the number you chose). If you had chosen more than 14, that number still
+  applies until you save the backup settings again; save only if you accept the new rule.
+  A backup is checked at the target before anything is deleted; after one that is much
+  smaller than the last good one nothing is deleted and Today says so (one button
+  confirms). New backup files carry the instance's id, so instances sharing a folder do
+  not delete each other's backups; only the app's own files are ever deleted. An empty
+  instance makes no scheduled backup. The “Keep backups” setting is gone. Old file names
+  without an id are only deleted once this instance has seven days of its own backups and
+  no other instance's files are in the folder. A copied `/data` folder has the same id:
+  give it its own backup folder. Instances that share a backup folder should be
+  updated within the same week.
+- **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
+  details and in the people list column. Periods (jobs, organization members) use the
+  short month: “Sep 2023 – Dec 2, 2024”.
+
+### Fixed
+
+- **Deleted for good means deleted:** a person purged from the trash leaves no card
+  text and none of the extra vCard lines a phone sent in the sync data any more.
+  A content-free marker stays, so a phone that was offline still learns that the card
+  is gone. The daily clean-up also empties what earlier versions left behind.
+- **Purging also removes what an import filled in on that person** (nickname, birthday,
+  note …), and the daily clean-up removes photo files that no person uses (also those earlier
+  merges and purges left behind), for good. Deleted
+  text is overwritten in the database file instead of staying in free pages. Remnants
+  of what was deleted with earlier versions can remain in the file until that space is reused.
+- **Emptying the trash works after a space with an import history was in it.** Before,
+  it failed with an error every time, and the photos of purged people stayed on disk.
+  Files of purged items are now removed even if a later item fails.
+- **Restoring a backup from another instance works after a contact import.** Before,
+  it said the file was invalid.
+- **An update that left broken references stays refused.** Before, only the first start
+  stopped with the message; a restart then ran on the broken data.
+- **The AI sees only notes of released spaces.** A note reaches the AI provider or MCP
+  only if its own space and the spaces of all the people linked to it are “AI allowed”.
+  Nothing of any other note is sent (briefing, last contact, search hits and excerpts,
+  summary, answers, fact suggestions), its words do not decide which people are found,
+  and follow-ups made from it are left out. Calendar feeds of some spaces keep the follow-ups
+  of the people they cover; one made from a note of another space shows only “Follow-up –
+  name”.
+- **The saved AI key stays with its server.** Changing the provider or the server address
+  now needs a new key; before, the old key was sent to the new address. The settings page
+  says so. Switching AI off keeps the key for when you switch it on again for the same
+  server.
+- **Calendar feeds of some spaces no longer name people of other spaces** in “via …”.
+- **Restoring is safer:** never two at once; the instance must still be empty when the data
+  is written; a failed restore removes only the photos it wrote itself and never touches
+  existing files; a backup may not unpack to more than 512 MiB.
+- **Long e-mail and web addresses wrap at `@`, `.` and `/`** on the phone instead of
+  in the middle of a word.
+- **A failed refresh no longer turns a person or organization page into “Page not
+  found”** (laptop woke up offline, server restarting); only a real 404 does. If a page
+  cannot be loaded at all, it says why and has a “Try again” button.
+- **Inline editing shows the real reason** when a save fails (offline, session expired,
+  too many requests). Rejected input still says “Something went wrong” for now.
+- **The name filter of the people list finds what you see:** “jana berger”, “berger
+  jana” and “Berger, Jana” all find Jana Berger, also with a nickname in brackets or a
+  suffix (“Jana (Jani) Berger”, “(Jani)”).
+- Editing an organization link with a full date in English no longer reports the date
+  as invalid.
+
+### Under the hood
+
+- Patch updates of hono, @hono/node-server, nodemailer and fast-xml-parser (security
+  advisories).
+- `MIGRATIONS_DIR` is documented; the backup step in the Coolify guide points to the
+  built-in backups.
+
 ## [0.3.6] — 2026-12-13
 
 ### Added

@@ -87,9 +87,11 @@ Then:
    also turn Coolify's check off — the image's own Docker health check remains.
 7. Deploy, open the domain and run the setup. Passkeys work there (HTTPS); switch
    them on in Settings.
-8. **Backup until export/import exists:** _Scheduled Tasks_ → command
-   `node dist/cli.js backup`, frequency `0 3 * * *` (snapshots in
-   `/data/backups`, on the same disk — copy them off the server as well).
+8. **Backups:** in Settings → Data, set up automatic, encrypted backups (see
+   [Export and backup](export.md#automatic-backups)). A scheduled task in Coolify
+   running `node dist/cli.js backup` (frequency `0 3 * * *`) is an additional option;
+   it writes snapshots to `/data/backups`, on the same disk, so copy them off the
+   server as well.
 
 Migrations run automatically at start.
 
@@ -192,7 +194,10 @@ Everything lives in `/data`:
 
 The simplest way: **automatic, encrypted backups** to WebDAV or S3, set up in the
 app (Settings → Data) — see [export](export.md#automatic-backups). The snapshots
-below are an additional, server-side option.
+below are an additional, server-side option. The app keeps the newest backup of each of the
+last 7 days, 4 weeks and 6 months at the target and stops deleting after a much smaller
+backup (see [export](export.md#automatic-backups)); the copies it makes before an update
+(`pre-update-*.sqlite`, the newest three) are separate and not part of that rotation.
 
 **Consistent backup while the app runs** (the image contains no `sqlite3` binary;
 the app does it itself):
@@ -240,12 +245,15 @@ of the database as it was:
 
 (time in UTC, then the version that did the update). The newest 3 copies are kept;
 the app removes older ones itself. If no copy can be written (disk full, `/data/backups`
-not writable), the app does not update and does not start — the log says why.
+not writable), the app does not update and does not start — the log says why. These
+copies are the database as it was, so people you deleted for good in the meantime are
+still in them until they rotate out; delete them by hand if that matters to you.
 
 After the update, the app checks that every reference in the database still points to
 an existing row. If not, it stops with a message naming the copy. Then go back to the
 previous image version, restore that copy as described under **Restore** above, and
-please report it as a bug.
+please report it as a bug. The app keeps refusing to start (also after a restart) until
+the references are repaired or the copy is restored.
 
 ## Other commands
 

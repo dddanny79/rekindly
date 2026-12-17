@@ -274,10 +274,39 @@ describe('people', () => {
       expect(names(await list(`?q=${encodeURIComponent(q)}`)), q).toEqual(['Jürgen Müller']);
     }
     expect(names(await list('?q=%25'))).toEqual([]);
+    // What the list shows can be typed back: words in any order, commas ignored.
+    for (const q of ['jürgen müller', 'Müller Jürgen', 'Müller, Jürgen', ' mueller   jurgen ,']) {
+      expect(names(await list(`?q=${encodeURIComponent(q)}`)), q).toEqual(['Jürgen Müller']);
+    }
+    expect(names(await list(`?q=${encodeURIComponent('Jürgen Weidemann')}`))).toEqual([]);
     const tagId = (await getPerson(mueller.id)).tags[0]!.id;
     expect(names(await list(`?tagId=${tagId}`))).toEqual(['Jürgen Müller']);
     expect(names(await list('?favorite=true'))).toEqual(['Jürgen Müller']);
     expect(names(await list('?archived=true'))).toEqual(['Rüdiger Plöger']);
+  });
+
+  it('the name filter finds what is shown: nickname in brackets and suffix (0.3.7)', async () => {
+    const created = await createPerson('Jana Müller');
+    const jana = await t.json<Person>(
+      t.request(`/api/v1/people/${created.id}`, {
+        method: 'PATCH',
+        json: { nickname: 'Jani', suffix: 'PhD' },
+      }),
+    );
+    await createPerson('Tom Weber');
+    const names = async (q: string) =>
+      (await list(`?q=${encodeURIComponent(q)}`)).map((p) => p.displayName);
+    expect(jana.displayName).toBe('Jana (Jani) Müller PhD');
+    for (const q of [
+      'Jana (Jani) Müller',
+      '(Jani)',
+      'Jana Müller PhD',
+      'Müller, Jana (Jani)',
+      'phd',
+    ]) {
+      expect(await names(q), q).toEqual(['Jana (Jani) Müller PhD']);
+    }
+    expect(await names('(Bob)')).toEqual([]);
   });
 
   it('sorts by name and by recent change', async () => {

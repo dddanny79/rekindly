@@ -35,6 +35,26 @@ For anything else the server refuses before contacting the provider (`403
 ai_not_allowed`) — tested by a check that no request reaches the provider. Questions
 on the search page only use people of released spaces as context.
 
+A note reaches the AI only if **its own space and the spaces of all the people linked
+to it** (trashed ones too) are “AI allowed”. A note filed in Private that also mentions a
+person of Business stays private. Nothing of such a note is sent — not in a briefing, last
+contact, search hit or excerpt, summary, answer or fact suggestion — and its words do not
+decide which people are found. Follow-ups made from such a note are left out as well. A
+calendar feed limited to some spaces always lists the follow-ups of the people it covers; if
+the note behind one was filed in a space the feed does not show, the entry is only
+“Follow-up – <person>”, without the title taken from the note.
+
+A note gets the space of its first person when it is created and keeps it: moving a person
+to another space does not move their old notes. Moving a person to a space without AI
+permission therefore hides the notes they share with others; moving one to a released
+space leaves a note that was filed in a hidden space hidden. A follow-up whose note was
+purged from the trash loses that link and is treated like any other follow-up. The same
+holds for a linked person who is purged: the link is gone, and the note's own space decides.
+
+The saved API key is only used for the provider and server it was entered for. If you
+change the provider or the server address, enter the key again. Switching AI off keeps the
+key; switching it on again for the same provider and server uses it, another target does not.
+
 ## Features
 
 - **Summarize** (person page, briefing): 3–6 bullet points from facts, details and the

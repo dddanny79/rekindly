@@ -8,6 +8,7 @@ import type {
 } from '@app/shared';
 import type { z } from 'zod';
 import { createSignedInApp } from '../test/helpers';
+import { purgeExpired } from '../trash/service';
 
 type App = Awaited<ReturnType<typeof createSignedInApp>>;
 const apps: App[] = [];
@@ -176,6 +177,64 @@ describe('contact import', () => {
     expect((await t.json<Person>(t.request(`/api/v1/people/${jana.id}`))).photoUrl).toBeNull();
     const trash = await t.json<z.infer<typeof trashListResponseSchema>>(t.request('/api/v1/trash'));
     expect(trash.items).toMatchObject([{ kind: 'photo', photoUrl, owner: { id: jana.id } }]);
+  });
+
+  it('a purged person leaves no values in the import history (0.3.7)', async () => {
+    const t = await app();
+    const jana = await withJana(t);
+    const vcf = card([
+      'N:Müller;Jana;;;',
+      'EMAIL:jana@example.com',
+      'NICKNAME:Zzqnick',
+      'NOTE:Zzqnote secret',
+      'BDAY:1977-03-09',
+    ]);
+    await t.json(
+      upload(t, '', vcf, 'merge.vcf', { spaceId: t.privateSpace, actions: { '0': 'merge' } }),
+      201,
+    );
+    const everything = () =>
+      JSON.stringify(
+        (
+          t.db.$client
+            .prepare(
+              `select name from sqlite_master where type = 'table' and name not like '%fts%'`,
+            )
+            .all() as { name: string }[]
+        ).map(({ name }) => [name, t.db.$client.prepare(`select * from "${name}"`).all()]),
+      );
+    expect(everything()).toContain('Zzqnick');
+
+    await t.request(`/api/v1/people/${jana.id}`, { method: 'DELETE' });
+    await t.request(`/api/v1/trash/person/${jana.id}`, { method: 'DELETE' });
+    expect(everything()).not.toContain('Zzqnick');
+    expect(everything()).not.toContain('Zzqnote');
+    expect(everything()).not.toContain('1977-03-09');
+  });
+
+  it('the daily clean-up also removes values left by earlier versions (0.3.7)', async () => {
+    const t = await app();
+    const jana = await withJana(t);
+    const vcf = card(['N:Müller;Jana;;;', 'EMAIL:jana@example.com', 'NICKNAME:Zzqnick']);
+    await t.json(
+      upload(t, '', vcf, 'merge.vcf', { spaceId: t.privateSpace, actions: { '0': 'merge' } }),
+      201,
+    );
+    // The state before the fix: the person is gone, the import item stayed.
+    t.db.$client.pragma('foreign_keys = OFF');
+    t.db.$client.prepare('delete from people where id = ?').run(jana.id);
+    t.db.$client.pragma('foreign_keys = ON');
+    expect(
+      t.db.$client
+        .prepare('select count(*) as n from contact_import_items where fields like ?')
+        .get('%Zzqnick%'),
+    ).toEqual({ n: 1 });
+    await purgeExpired(t.db, t.dataDir);
+    expect(
+      t.db.$client
+        .prepare('select count(*) as n from contact_import_items where fields like ?')
+        .get('%Zzqnick%'),
+    ).toEqual({ n: 0 });
   });
 
   it('undo keeps a field the user changed after the import', async () => {
