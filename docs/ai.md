@@ -35,6 +35,14 @@ For anything else the server refuses before contacting the provider (`403
 ai_not_allowed`) — tested by a check that no request reaches the provider. Questions
 on the search page only use people of released spaces as context.
 
+A note belongs to the space it is filed in (the space of its first person), not to
+every person it mentions. A note of a space without “AI allowed” is never sent — not in
+a briefing, last contact, search snippet, summary, answer or fact suggestion — even
+when it also mentions a person of a released space.
+
+The saved API key is only used for the provider and server it was entered for. If you
+change the provider or the server address, enter the key again.
+
 ## Features
 
 - **Summarize** (person page, briefing): 3–6 bullet points from facts, details and the

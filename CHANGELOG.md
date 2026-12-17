@@ -23,6 +23,15 @@ breaking changes (always with a migration path for your data).
 - **An update that left broken references stays refused.** Before, only the first start
   stopped with the message; a restart then ran on the broken data.
 
+- **The AI sees only notes of released spaces.** A note filed in a space without “AI
+  allowed” is no longer sent to the AI provider or returned through MCP when it also
+  mentions a person of a released space (briefing, last contact, search snippets,
+  summary, answers, fact suggestions).
+- **The saved AI key stays with its server.** Changing the provider or the server address
+  now needs a new key; before, the old key was sent to the new address. The settings page
+  says so.
+- **Calendar feeds of some spaces no longer name people of other spaces** in “via …”.
+
 ### Changed
 
 - **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
