@@ -215,8 +215,8 @@ export function AffiliationsSection({
 
   const period = (a: Affiliation) => {
     if (!a.startedOn && !a.endedOn) return null;
-    const from = a.startedOn ? formatPartialDate(a.startedOn, locale) : '…';
-    const to = a.endedOn ? formatPartialDate(a.endedOn, locale) : t('affiliation.today');
+    const from = a.startedOn ? formatPartialDate(a.startedOn, locale, true) : '…';
+    const to = a.endedOn ? formatPartialDate(a.endedOn, locale, true) : t('affiliation.today');
     return `${from} – ${to}`;
   };
 

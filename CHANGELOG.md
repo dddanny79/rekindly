@@ -35,18 +35,21 @@ breaking changes (always with a migration path for your data).
 ### Changed
 
 - **“Met” as a month in words:** “May 2023” (“Mai 2023”) instead of “05/2023”, in the
-  details and in the people list column.
+  details and in the people list column. Periods (jobs, organization members) use the
+  short month: “Sep 2023 – Dec 2, 2024”.
 
 ### Fixed (small things)
 
 - **Long e-mail and web addresses wrap at `@`, `.` and `/`** on the phone instead of
   in the middle of a word.
 - **A failed refresh no longer turns a person or organization page into “Page not
-  found”** (laptop woke up offline, server restarting); only a real 404 does.
-- **Inline editing shows the real reason** when a save fails, not “Something went
-  wrong”.
+  found”** (laptop woke up offline, server restarting); only a real 404 does. If a page
+  cannot be loaded at all, it says why and has a “Try again” button.
+- **Inline editing shows the real reason** when a save fails (offline, session expired,
+  too many requests). Rejected input still says “Something went wrong” for now.
 - **The name filter of the people list finds what you see:** “jana berger”, “berger
-  jana” and “Berger, Jana” all find Jana Berger.
+  jana” and “Berger, Jana” all find Jana Berger, also with a nickname in brackets or a
+  suffix (“Jana (Jani) Berger”, “(Jani)”).
 - Editing an organization link with a full date in English no longer reports the date
   as invalid.
 

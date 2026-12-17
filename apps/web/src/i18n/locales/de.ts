@@ -14,6 +14,7 @@ export const de: Translations = {
     removeNamed: '{{name}} entfernen',
     empty: 'leer',
     loading: 'Wird geladen …',
+    tryAgain: 'Erneut versuchen',
     more: 'Mehr',
     new: 'neu',
     optional: 'Optional',

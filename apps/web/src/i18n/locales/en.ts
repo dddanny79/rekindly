@@ -12,6 +12,7 @@ export const en = {
     removeNamed: 'Remove {{name}}',
     empty: 'empty',
     loading: 'Loading …',
+    tryAgain: 'Try again',
     more: 'More',
     new: 'new',
     optional: 'Optional',

@@ -285,6 +285,30 @@ describe('people', () => {
     expect(names(await list('?archived=true'))).toEqual(['Rüdiger Plöger']);
   });
 
+  it('the name filter finds what is shown: nickname in brackets and suffix (0.3.8)', async () => {
+    const created = await createPerson('Jana Müller');
+    const jana = await t.json<Person>(
+      t.request(`/api/v1/people/${created.id}`, {
+        method: 'PATCH',
+        json: { nickname: 'Jani', suffix: 'PhD' },
+      }),
+    );
+    await createPerson('Tom Weber');
+    const names = async (q: string) =>
+      (await list(`?q=${encodeURIComponent(q)}`)).map((p) => p.displayName);
+    expect(jana.displayName).toBe('Jana (Jani) Müller PhD');
+    for (const q of [
+      'Jana (Jani) Müller',
+      '(Jani)',
+      'Jana Müller PhD',
+      'Müller, Jana (Jani)',
+      'phd',
+    ]) {
+      expect(await names(q), q).toEqual(['Jana (Jani) Müller PhD']);
+    }
+    expect(await names('(Bob)')).toEqual([]);
+  });
+
   it('sorts by name and by recent change', async () => {
     await createPerson('Zoe Adler');
     const b = await createPerson('Anna Zander');

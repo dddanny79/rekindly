@@ -43,6 +43,13 @@ describe('dates', () => {
     expect(formatPartialDate('2023-05-02', 'de')).toBe('02.05.2023');
   });
 
+  it('abbreviates the month in periods, where two dates share a line', () => {
+    expect(formatPartialDate('2023-09', 'en', true)).toBe('Sep 2023');
+    expect(formatPartialDate('2023-09', 'de', true)).toMatch(/^Sep/);
+    expect(formatPartialDate('2023-05-02', 'en', true)).toBe('May 2, 2023');
+    expect(formatPartialDate('2023', 'en', true)).toBe('2023');
+  });
+
   it('parses partial dates', () => {
     expect(parsePartialDate('2017')).toBe('2017');
     expect(parsePartialDate('3/2026')).toBe('2026-03');

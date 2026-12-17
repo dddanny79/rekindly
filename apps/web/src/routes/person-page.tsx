@@ -19,9 +19,10 @@ import { Timeline } from '@/components/timeline/timeline';
 import { useActiveAppearance, useMediaQuery } from '@/lib/appearance';
 import { peopleApi, personQuery, recordPersonView } from '@/lib/data';
 import { useDocumentTitle } from '@/lib/document-title';
-import { errorMessage, isNotFound } from '@/lib/errors';
+import { isNotFound } from '@/lib/errors';
 import { useSelectedSpace } from '@/lib/space-selection';
 import { cn } from '@/lib/utils';
+import { LoadError } from '@/components/load-error';
 import { NotFoundPage } from '@/routes/not-found-page';
 
 const route = getRouteApi('/app/people/$personId');
@@ -57,7 +58,7 @@ function PersonView({ personId, compose }: { personId: string; compose?: 'call' 
   if (isNotFound(query.error)) return <NotFoundPage />;
   if (!query.data) {
     return query.isError ? (
-      <p className="text-destructive">{errorMessage(t, query.error)}</p>
+      <LoadError error={query.error} onRetry={() => void query.refetch()} />
     ) : (
       <p className="text-muted-foreground">{t('common.loading')}</p>
     );

@@ -124,9 +124,10 @@ export function listPeople(db: Db, query: In<typeof peopleQuerySchema>): PersonL
   const listed = query.listed ?? 'contacts';
   if (listed !== 'all') conditions.push(eq(people.listed, listed === 'contacts'));
   if (query.q) {
-    const haystack = sql`coalesce(${people.prefix}, '') || ' ' || coalesce(${people.firstName}, '') || ' ' || coalesce(${people.middleName}, '') || ' ' || coalesce(${people.lastName}, '') || ' ' || coalesce(${people.nickname}, '') || ' ' || coalesce(${people.maidenName}, '')`;
-    // Word by word, in any order: "jana berger", "berger jana" and "Berger, Jana" all find her.
-    for (const word of query.q.split(/[\s,]+/).filter(Boolean)) {
+    const haystack = sql`coalesce(${people.prefix}, '') || ' ' || coalesce(${people.firstName}, '') || ' ' || coalesce(${people.middleName}, '') || ' ' || coalesce(${people.lastName}, '') || ' ' || coalesce(${people.nickname}, '') || ' ' || coalesce(${people.maidenName}, '') || ' ' || coalesce(${people.suffix}, '')`;
+    // Word by word, in any order: "jana berger", "berger jana" and "Berger, Jana" all find
+    // her, and so does what the list shows around a nickname: "Jana (Jani) Berger".
+    for (const word of query.q.split(/[\s,()[\]]+/).filter(Boolean)) {
       conditions.push(foldedContains(haystack, word));
     }
   }
