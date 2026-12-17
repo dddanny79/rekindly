@@ -29,7 +29,7 @@ import { Select } from '@/components/ui/select';
 import { organizationQuery, organizationsApi, organizationsQuery, useWrite } from '@/lib/data';
 import { formatPartialDate } from '@/lib/dates';
 import { ORGANIZATION_KINDS, webDisplay, webHref } from '@/lib/format';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage, isNotFound } from '@/lib/errors';
 import { spaceColor, spaceName } from '@/lib/labels';
 import { useDocumentTitle } from '@/lib/document-title';
 import { useSelectedSpace } from '@/lib/space-selection';
@@ -123,8 +123,15 @@ function OrganizationView({ organizationId }: { organizationId: string }) {
     return siblings.filter((o) => !below.has(o.id)).map((o) => ({ value: o.id, label: o.name }));
   }, [org, siblings]);
 
-  if (query.isError) return <NotFoundPage />;
-  if (!org) return <p className="text-muted-foreground">{t('common.loading')}</p>;
+  // Only a real 404 means “not found”; a failed refresh keeps the page on screen.
+  if (isNotFound(query.error)) return <NotFoundPage />;
+  if (!org) {
+    return query.isError ? (
+      <p className="text-destructive">{errorMessage(t, query.error)}</p>
+    ) : (
+      <p className="text-muted-foreground">{t('common.loading')}</p>
+    );
+  }
   const space = spaces.find((s) => s.id === org.spaceId);
 
   return (

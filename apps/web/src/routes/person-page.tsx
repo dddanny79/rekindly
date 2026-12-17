@@ -19,6 +19,7 @@ import { Timeline } from '@/components/timeline/timeline';
 import { useActiveAppearance, useMediaQuery } from '@/lib/appearance';
 import { peopleApi, personQuery, recordPersonView } from '@/lib/data';
 import { useDocumentTitle } from '@/lib/document-title';
+import { errorMessage, isNotFound } from '@/lib/errors';
 import { useSelectedSpace } from '@/lib/space-selection';
 import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/routes/not-found-page';
@@ -51,8 +52,16 @@ function PersonView({ personId, compose }: { personId: string; compose?: 'call' 
     );
   }, [found, personId, queryClient]);
 
-  if (query.isError) return <NotFoundPage />;
-  if (!query.data) return <p className="text-muted-foreground">{t('common.loading')}</p>;
+  // Only a real 404 means “not found”. A failed refresh (offline, server restarting)
+  // keeps the page that is already on screen.
+  if (isNotFound(query.error)) return <NotFoundPage />;
+  if (!query.data) {
+    return query.isError ? (
+      <p className="text-destructive">{errorMessage(t, query.error)}</p>
+    ) : (
+      <p className="text-muted-foreground">{t('common.loading')}</p>
+    );
+  }
   const person = query.data;
   const space = spaces.find((s) => s.id === person.spaceId);
 
