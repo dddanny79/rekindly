@@ -37,6 +37,21 @@ function AiForm({ settings }: { settings: AiSettings }) {
   });
   const test = useWrite(aiApi.test, { invalidate: [] });
 
+  // The stored key is only used for the provider and server it was entered for.
+  const target = (kind: AiProvider, url: string | null | undefined) => {
+    if (kind !== 'openai') return kind;
+    try {
+      return `openai ${new URL(url ?? '').origin}`;
+    } catch {
+      return 'openai';
+    }
+  };
+  const keyDropped =
+    settings.hasApiKey &&
+    provider !== 'off' &&
+    !apiKey &&
+    target(provider, baseUrl) !== target(settings.provider, settings.baseUrl);
+
   function submit(event: FormEvent) {
     event.preventDefault();
     setSaved(false);
@@ -100,12 +115,15 @@ function AiForm({ settings }: { settings: AiSettings }) {
               placeholder={provider === 'anthropic' ? 'claude-sonnet-5-5' : 'qwen3-8b'}
             />
           </FormField>
-          <FormField label={provider === 'openai' ? t('ai.apiKeyOptional') : t('ai.apiKey')}>
+          <FormField
+            label={provider === 'openai' ? t('ai.apiKeyOptional') : t('ai.apiKey')}
+            hint={keyDropped ? t('ai.keyNotKept') : undefined}
+          >
             <Input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder={settings.hasApiKey ? t('backup.keptSecret') : ''}
+              placeholder={settings.hasApiKey && !keyDropped ? t('backup.keptSecret') : ''}
               autoComplete="new-password"
             />
           </FormField>

@@ -100,7 +100,8 @@ describe('AI', () => {
         json: { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'x' },
       }),
     );
-    expect(cloud).toMatchObject({ cloud: true, target: 'openrouter.ai', hasApiKey: true });
+    // A new server does not get the key stored for the old one.
+    expect(cloud).toMatchObject({ cloud: true, target: 'openrouter.ai', hasApiKey: false });
     expect(
       (
         await t.request('/api/v1/ai', {
@@ -126,6 +127,34 @@ describe('AI', () => {
       target: 'Anthropic',
       model: 'claude-sonnet-5-5',
     });
+  });
+
+  it('the stored key is not sent to another provider or server (0.3.9)', async () => {
+    const { t, provider, configure } = await setup();
+    await configure({ apiKey: 'sk-geheim' });
+
+    // Same server, other model or path: the key stays.
+    expect(await t.json<AiSettings>(configure({ model: 'other-model' }))).toMatchObject({
+      hasApiKey: true,
+    });
+    expect(await t.json<AiSettings>(configure({ baseUrl: `${provider.url}/` }))).toMatchObject({
+      hasApiKey: true,
+    });
+
+    // Another server (here: the same machine on another port) gets no key, so nothing
+    // can be read out by pointing the address at a server one controls.
+    const other = await fakeProvider(() => 'OK');
+    await t.json(configure({ baseUrl: other.url }));
+    expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: false });
+    await t.json(t.request('/api/v1/ai/test', { method: 'POST' }));
+    expect(other.requests[0]!.headers.authorization).toBeUndefined();
+
+    // A key typed together with the change is used.
+    await t.json(configure({ baseUrl: other.url, apiKey: 'sk-neu' }));
+    expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: true });
+    // Switching the provider drops it, too.
+    await t.json(t.request('/api/v1/ai', { method: 'PUT', json: { provider: 'off' } }));
+    expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: false });
   });
 
   it('connection test sends a fixed prompt only, with the key', async () => {

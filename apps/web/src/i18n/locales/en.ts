@@ -697,6 +697,8 @@ export const en = {
     modelHint: 'As the server lists it, e.g. qwen3-8b, llama3.1, gpt-4.1-mini.',
     apiKey: 'API key',
     apiKeyOptional: 'API key (not needed for LM Studio and Ollama)',
+    keyNotKept:
+      'The saved key is only used for the provider and server it was entered for. Enter the key for this one.',
     testOk: 'Connection works. Answer: {{reply}}',
     statusLocal: 'Local model at {{target}}: data stays in your network.',
     statusCloud: 'Cloud: data of released spaces goes to {{target}}.',

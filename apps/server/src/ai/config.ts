@@ -90,13 +90,32 @@ export function aiSettings(db: Db): AiSettings {
   };
 }
 
+/** Where a key would be sent: the provider, and for OpenAI-compatible ones the server's origin. */
+function keyTarget(provider: string, baseUrl: string | null | undefined): string {
+  if (provider !== 'openai') return provider;
+  try {
+    return `openai ${new URL(baseUrl ?? '').origin}`;
+  } catch {
+    return 'openai';
+  }
+}
+
 export function saveAiSettings(db: Db, key: Buffer, input: AiSettingsInput): AiSettings {
   const current = read(db);
+  // A stored key belongs to the provider and server it was entered for. Sending it to
+  // another one would hand it to whoever runs that server (and let anybody with a
+  // session read it out by pointing the address at their own). A new key is needed then.
+  const sameTarget =
+    !!current &&
+    keyTarget(current.provider, current.baseUrl) ===
+      keyTarget(input.provider, input.baseUrl?.trim());
   const apiKey = input.clearApiKey
     ? null
     : input.apiKey
       ? sealSecret(key, input.apiKey)
-      : (current?.apiKey ?? null);
+      : sameTarget
+        ? (current?.apiKey ?? null)
+        : null;
   let baseUrl = input.baseUrl?.trim() || null;
   if (input.provider === 'openai') {
     try {

@@ -703,6 +703,8 @@ export const de: Translations = {
     modelHint: 'Wie der Server es nennt, z. B. qwen3-8b, llama3.1, gpt-4.1-mini.',
     apiKey: 'API-Key',
     apiKeyOptional: 'API-Key (für LM Studio und Ollama nicht nötig)',
+    keyNotKept:
+      'Der gespeicherte Schlüssel gilt nur für den Anbieter und Server, für den er eingegeben wurde. Gib den Schlüssel für diesen neu ein.',
     testOk: 'Verbindung funktioniert. Antwort: {{reply}}',
     statusLocal: 'Lokales Modell unter {{target}}: Die Daten bleiben in deinem Netz.',
     statusCloud: 'Cloud: Daten freigegebener Bereiche gehen an {{target}}.',
