@@ -511,7 +511,8 @@ export const de: Translations = {
       'Backups werden mit diesem Passwort verschlüsselt, bevor sie den Server verlassen. Ohne es lässt sich ein Backup nicht wiederherstellen — bewahre es getrennt auf, z. B. im Passwortmanager.',
     mismatch: 'Die Backup-Passwörter stimmen nicht überein.',
     hour: 'Uhrzeit',
-    keep: 'Backups aufbewahren',
+    retention:
+      'Aufbewahrt wird jeweils das neueste Backup der letzten 7 Tage, 4 Wochen und 6 Monate.',
     saved: 'Gespeichert.',
     test: 'Verbindung testen',
     testing: 'Teste …',
@@ -527,6 +528,9 @@ export const de: Translations = {
     restored: 'Wiederhergestellt. Du kannst die Instanz jetzt wie gewohnt nutzen.',
     warningFailed: 'Die automatische Sicherung ist fehlgeschlagen ({{date}}).',
     warningStale: 'Das letzte Backup ist älter als drei Tage ({{date}}).',
+    warningPaused:
+      'Das neueste Backup ist deutlich kleiner als das davor ({{date}}). Ältere Backups bleiben erhalten, bis du bestätigst.',
+    pausedConfirm: 'Die kleinere Größe stimmt',
     warningLink: 'Sicherung prüfen',
   },
   import: {

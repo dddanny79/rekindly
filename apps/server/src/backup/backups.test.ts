@@ -154,22 +154,25 @@ describe('automatic backups', () => {
     expect(JSON.stringify(settings)).not.toContain('secret');
     expect((await source.request('/api/v1/backup/test', { method: 'POST' })).status).toBe(204);
 
-    // Two older backups (named before the rename) at the target; with keep = 2 only the
-    // newest two remain, whatever the prefix.
-    dav.files.set('personengedaechtnis-2026-01-01T03-00-00Z.backup', Buffer.from('old'));
-    dav.files.set('personengedaechtnis-2026-01-02T03-00-00Z.backup', Buffer.from('old'));
-    await configure(
-      source,
-      { kind: 'webdav', webdav: { url: dav.url, username: 'backup' } },
-      { keep: 2 },
+    // Old backups at the target, some named before the rename: the new one joins them and
+    // what falls out of the 7 daily / 4 weekly / 6 monthly rule goes (see retention.test.ts).
+    // A file that is not one of our backups stays.
+    const old = Array.from(
+      { length: 12 },
+      (_, i) =>
+        `${i % 2 ? 'personengedaechtnis' : 'rekindly'}-2025-01-${String(i + 1).padStart(2, '0')}T03-00-00Z.backup`,
     );
+    old.forEach((name) => dav.files.set(name, Buffer.from('old')));
+    dav.files.set('rekindly-connection-test.txt', Buffer.from('keep me'));
     const status = await source.json<BackupStatus>(
       source.request('/api/v1/backup/run', { method: 'POST' }),
     );
     expect(status.lastError).toBeNull();
     expect(status.lastFile).toMatch(/^rekindly-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.backup$/);
+    // Of the twelve old ones: the newest seven days (Jan 7–12), and Jan 5, the newest of
+    // the week before. Jan 1–4 and Jan 6 are in no period worth keeping.
     expect([...dav.files.keys()].sort()).toEqual(
-      [status.lastFile!, 'personengedaechtnis-2026-01-02T03-00-00Z.backup'].sort(),
+      [status.lastFile!, 'rekindly-connection-test.txt', old[4]!, ...old.slice(6)].sort(),
     );
     const file = dav.files.get(status.lastFile!)!;
     expect(isBackupFile(file)).toBe(true);
@@ -289,6 +292,83 @@ describe('automatic backups', () => {
   });
 });
 
+describe('rotation stops after a much smaller backup (0.3.10)', () => {
+  const webdav = (url: string) => ({
+    kind: 'webdav',
+    webdav: { url, username: 'backup', password: 'secret' },
+  });
+  const daysAgo = (n: number) =>
+    `rekindly-${new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)}T03-00-00Z.backup`;
+  /** Backups of a fictional big instance: 200 KB each, one per day for the last 30 days. */
+  const bigHistory = (dav: { files: Map<string, Buffer> }) =>
+    Array.from({ length: 30 }, (_, i) => dav.files.set(daysAgo(i + 1), Buffer.alloc(200_000, 1)));
+
+  it('keeps every backup, says so on Today, and goes on once it is cleared', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    bigHistory(dav);
+    const before = dav.files.size;
+
+    // The new backup (a few KB) is far smaller than the one before: nothing is removed.
+    const status = await t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+    expect(status.lastError).toBeNull();
+    expect(dav.files.size).toBe(before + 1);
+    expect(status.rotationPausedAt).toBeTruthy();
+    expect(status.rotationReferenceSize).toBe(200_000);
+    const warning = (await t.json<TodayResponse>(t.request('/api/v1/today'))).backup;
+    expect(warning).toMatchObject({ state: 'paused' });
+
+    // Time passes: the small backup is now the newest one before the next run.
+    const older = (name: string, minutes: number) => {
+      const data = dav.files.get(name)!;
+      dav.files.delete(name);
+      const at = new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
+      dav.files.set(`rekindly-${at.replace(/:/g, '-')}.backup`, data);
+    };
+    older(status.lastFile!, 120);
+    // The next run is small again: compared with the size from before, still paused.
+    const second = await t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+    expect(second.rotationPausedAt).toBe(status.rotationPausedAt);
+    expect(dav.files.size).toBe(before + 2);
+    older(second.lastFile!, 60);
+    // Someone confirms that the smaller size is right: rotation resumes with the next run.
+    const resumed = await t.json<BackupStatus>(
+      t.request('/api/v1/backup/rotation/resume', { method: 'POST' }),
+    );
+    expect(resumed.rotationPausedAt).toBeNull();
+    expect((await t.json<TodayResponse>(t.request('/api/v1/today'))).backup).toBeNull();
+    const third = await t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+    expect(third.rotationPausedAt).toBeNull();
+    expect(dav.files.size).toBeLessThan(before);
+  });
+
+  it('rotates normally when the new backup is about as big as the last one', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    // The "last" backup is a bit larger than the real one: 90 % is not "much smaller".
+    const probe = await t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+    dav.files.clear();
+    dav.files.set(daysAgo(1), Buffer.alloc(Math.round(probe.lastSize! / 0.9), 1));
+    for (let i = 2; i <= 40; i += 1) dav.files.set(daysAgo(i), Buffer.alloc(10, 1));
+    const status = await t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+    expect(status.rotationPausedAt).toBeNull();
+    expect(dav.files.size).toBeLessThan(41);
+  });
+
+  it('ignores the size of tiny backups (an almost empty instance)', async () => {
+    const dav = await webdavServer();
+    const t = await filled();
+    await configure(t, webdav(dav.url));
+    dav.files.set(daysAgo(1), Buffer.alloc(3_000, 1));
+    for (let i = 2; i <= 40; i += 1) dav.files.set(daysAgo(i), Buffer.alloc(10, 1));
+    const status = await t.json<BackupStatus>(t.request('/api/v1/backup/run', { method: 'POST' }));
+    expect(status.rotationPausedAt).toBeNull();
+    expect(dav.files.size).toBeLessThan(41);
+  });
+});
+
 describe('backupDue', () => {
   const status = (patch: Partial<BackupStatus> = {}): BackupStatus => ({
     lastRunAt: null,
@@ -297,6 +377,9 @@ describe('backupDue', () => {
     lastErrorAt: null,
     lastFile: null,
     lastSize: null,
+    rotationPausedAt: null,
+    rotationPausedFile: null,
+    rotationReferenceSize: null,
     ...patch,
   });
   const at = (h: number, m = 0) => new Date(2026, 9, 12, h, m);

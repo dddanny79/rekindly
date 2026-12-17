@@ -6,6 +6,7 @@ import { DomainError } from '../lib/errors';
 import { log } from '../lib/log';
 import { nowIso } from '../lib/sql';
 import { decryptBackup, encryptBackup, openSecret, sealSecret } from './crypto';
+import { backupsToDelete, ourBackupTime } from './retention';
 import { exportAll, importAll } from './service';
 import {
   BACKUP_PREFIX,
@@ -26,7 +27,8 @@ interface StoredConfig {
   enabled: boolean;
   kind: 'webdav' | 's3';
   hour: number;
-  keep: number;
+  /** Not used since 0.3.10 (see `retention.ts`); kept so older settings still read. */
+  keep?: number;
   webdav?: { url: string; username: string; password: string };
   s3?: {
     endpoint: string;
@@ -57,15 +59,30 @@ function writeSetting(db: Db, key: string, value: unknown) {
     .run();
 }
 
-export const readStatus = (db: Db): BackupStatus =>
-  readSetting<BackupStatus>(db, STATUS_KEY) ?? {
-    lastRunAt: null,
-    lastSuccessAt: null,
-    lastError: null,
-    lastErrorAt: null,
-    lastFile: null,
-    lastSize: null,
-  };
+const EMPTY_STATUS: BackupStatus = {
+  lastRunAt: null,
+  lastSuccessAt: null,
+  lastError: null,
+  lastErrorAt: null,
+  lastFile: null,
+  lastSize: null,
+  rotationPausedAt: null,
+  rotationPausedFile: null,
+  rotationReferenceSize: null,
+};
+
+export const readStatus = (db: Db): BackupStatus => ({
+  ...EMPTY_STATUS,
+  ...readSetting<Partial<BackupStatus>>(db, STATUS_KEY),
+});
+
+/**
+ * A backup smaller than this share of the one before counts as “much smaller”: more than
+ * a quarter of the data gone is not what a quiet day looks like. Below
+ * `SHRINK_MIN_REFERENCE` bytes sizes say little (an almost empty instance), so no check.
+ */
+export const SHRINK_FACTOR = 0.75;
+export const SHRINK_MIN_REFERENCE = 20_000;
 
 /** Configuration without secrets, for the settings page. */
 export function backupSettings(db: Db): BackupSettings {
@@ -75,7 +92,6 @@ export function backupSettings(db: Db): BackupSettings {
     enabled: stored?.enabled ?? false,
     kind: stored?.kind ?? 'webdav',
     hour: stored?.hour ?? 3,
-    keep: stored?.keep ?? 14,
     webdav: stored?.webdav
       ? { url: stored.webdav.url, username: stored.webdav.username, hasPassword: true }
       : null,
@@ -109,7 +125,6 @@ export function saveBackupSettings(ctx: BackupContext, input: BackupConfigInput)
     enabled: input.enabled,
     kind: input.kind,
     hour: input.hour,
-    keep: input.keep,
     passphrase,
   };
   if (input.kind === 'webdav') {
@@ -179,8 +194,11 @@ export async function testTarget(ctx: BackupContext) {
 }
 
 /**
- * One backup: full export → gzip → encrypt → upload; then keep only the newest
- * `keep` backups at the target. The result is stored as status.
+ * One backup: full export → gzip → encrypt → upload; then older backups that fall outside
+ * 7 daily, 4 weekly and 6 monthly ones are removed from the target (see `retention.ts`) —
+ * unless the new backup is much smaller than the one before: that can be a sign that data
+ * went missing, so nothing is deleted until the size is normal again or the user confirms
+ * the smaller size. The result is stored as status.
  */
 export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
   const config = configOrFail(ctx.db);
@@ -192,10 +210,20 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
     const file = encryptBackup(JSON.stringify(await exportAll(ctx.db, ctx.dataDir)), passphrase);
     const name = backupName();
     await target.put(name, file);
-    const existing = (await target.list()).sort((a, b) =>
-      backupTime(b.name).localeCompare(backupTime(a.name)),
-    );
-    for (const old of existing.slice(config.keep)) await target.remove(old.name);
+    const existing = await target.list();
+    // The size to compare with: that of the last backup, or — while rotation is paused —
+    // the size from before the drop, so a second small backup does not look normal.
+    const previous = existing
+      .filter((f) => f.name !== name && ourBackupTime(f.name))
+      .sort((a, b) => backupTime(b.name).localeCompare(backupTime(a.name)))[0];
+    const reference = status.rotationReferenceSize ?? previous?.size ?? null;
+    const shrunk =
+      reference !== null &&
+      reference >= SHRINK_MIN_REFERENCE &&
+      file.length < reference * SHRINK_FACTOR;
+    if (!shrunk) {
+      for (const old of backupsToDelete(existing.map((f) => f.name))) await target.remove(old);
+    }
     const next: BackupStatus = {
       ...status,
       lastRunAt: startedAt,
@@ -203,8 +231,16 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
       lastError: null,
       lastFile: name,
       lastSize: file.length,
+      rotationPausedAt: shrunk ? (status.rotationPausedAt ?? nowIso()) : null,
+      rotationPausedFile: shrunk ? (status.rotationPausedFile ?? name) : null,
+      rotationReferenceSize: shrunk ? reference : null,
     };
     writeSetting(ctx.db, STATUS_KEY, next);
+    if (shrunk) {
+      log.warn(
+        `Backup: ${name} is much smaller than the one before; older backups are kept for now`,
+      );
+    }
     log.info(`Backup: ${name} (${Math.round(file.length / 1024)} KB) uploaded`);
     return next;
   } catch (error) {
@@ -218,6 +254,18 @@ export async function runBackup(ctx: BackupContext): Promise<BackupStatus> {
     log.error('Backup failed', error);
     return next;
   }
+}
+
+/** The user confirms that the smaller backup is right: the next run rotates again. */
+export function resumeRotation(db: Db): BackupStatus {
+  const next: BackupStatus = {
+    ...readStatus(db),
+    rotationPausedAt: null,
+    rotationPausedFile: null,
+    rotationReferenceSize: null,
+  };
+  writeSetting(db, STATUS_KEY, next);
+  return next;
 }
 
 export async function listBackups(ctx: BackupContext): Promise<RemoteFile[]> {
@@ -281,7 +329,7 @@ export function scheduleBackups(ctx: BackupContext) {
 export function backupWarning(
   db: Db,
   now = new Date(),
-): { state: 'failed' | 'stale'; at: string } | null {
+): { state: 'failed' | 'stale' | 'paused'; at: string } | null {
   const config = readSetting<StoredConfig>(db, CONFIG_KEY);
   if (!config?.enabled) return null;
   const status = readStatus(db);
@@ -291,5 +339,6 @@ export function backupWarning(
   if (status.lastSuccessAt && now.getTime() - Date.parse(status.lastSuccessAt) > 3 * 86_400_000) {
     return { state: 'stale', at: status.lastSuccessAt };
   }
+  if (status.rotationPausedAt) return { state: 'paused', at: status.rotationPausedAt };
   return null;
 }

@@ -174,7 +174,6 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
   const [kind, setKind] = useState<Kind>(settings.kind);
   const [enabled, setEnabled] = useState(settings.configured ? settings.enabled : true);
   const [hour, setHour] = useState(settings.hour);
-  const [keep, setKeep] = useState(String(settings.keep));
   const [dav, setDav] = useState({
     url: settings.webdav?.url ?? '',
     username: settings.webdav?.username ?? '',
@@ -214,7 +213,6 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
       enabled,
       kind,
       hour,
-      keep: Math.max(1, Number(keep) || 14),
       ...(passphrase ? { passphrase } : {}),
       ...(kind === 'webdav'
         ? {
@@ -348,7 +346,7 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
         </FormField>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <FormField label={t('backup.hour')}>
+        <FormField label={t('backup.hour')} hint={t('backup.retention')}>
           <Select value={String(hour)} onChange={(e) => setHour(Number(e.target.value))}>
             {Array.from({ length: 24 }, (_, h) => (
               <option key={h} value={h}>
@@ -356,15 +354,6 @@ function BackupForm({ settings }: { settings: BackupSettings }) {
               </option>
             ))}
           </Select>
-        </FormField>
-        <FormField label={t('backup.keep')}>
-          <Input
-            type="number"
-            min={1}
-            max={365}
-            value={keep}
-            onChange={(e) => setKeep(e.target.value)}
-          />
         </FormField>
       </div>
       <FormMessage tone="error">

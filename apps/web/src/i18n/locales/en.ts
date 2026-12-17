@@ -507,7 +507,7 @@ export const en = {
       'Backups are encrypted with this password before they leave the server. Without it a backup cannot be restored — keep it somewhere else, e.g. in your password manager.',
     mismatch: 'The backup passwords do not match.',
     hour: 'Time',
-    keep: 'Keep backups',
+    retention: 'The newest backup of each of the last 7 days, 4 weeks and 6 months is kept.',
     saved: 'Saved.',
     test: 'Test connection',
     testing: 'Testing …',
@@ -523,6 +523,9 @@ export const en = {
     restored: 'Restored. You can now use the instance as before.',
     warningFailed: 'The automatic backup failed ({{date}}).',
     warningStale: 'The last backup is more than three days old ({{date}}).',
+    warningPaused:
+      'The newest backup is much smaller than the one before ({{date}}). Older backups are kept until you confirm.',
+    pausedConfirm: 'The smaller size is right',
     warningLink: 'Check backup settings',
   },
   import: {

@@ -482,6 +482,7 @@ export const backupApi = {
     api(`${V1}/backup`, backupSettingsSchema, { method: 'PUT', json: input }),
   test: () => api(`${V1}/backup/test`, null, { method: 'POST' }),
   run: () => api(`${V1}/backup/run`, backupStatusSchema, { method: 'POST' }),
+  resumeRotation: () => api(`${V1}/backup/rotation/resume`, backupStatusSchema, { method: 'POST' }),
   restore: (name: string, passphrase: string) =>
     api(`${V1}/backup/restore`, importedSchema, { json: { name, passphrase } }),
 };

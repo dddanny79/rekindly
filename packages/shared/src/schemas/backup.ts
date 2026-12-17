@@ -8,6 +8,14 @@ export const backupStatusSchema = z.object({
   lastErrorAt: isoDateTimeSchema.nullable(),
   lastFile: z.string().nullable(),
   lastSize: z.number().int().nullable(),
+  /**
+   * Set when the last backup was much smaller than the one before: older backups are then
+   * kept instead of rotated out until the size is normal again or the user confirms it.
+   */
+  rotationPausedAt: isoDateTimeSchema.nullable().default(null),
+  rotationPausedFile: z.string().nullable().default(null),
+  /** Size of the backup the smaller ones are compared with (bytes). */
+  rotationReferenceSize: z.number().int().nullable().default(null),
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
@@ -20,8 +28,6 @@ export const backupSettingsSchema = z.object({
   kind: z.enum(BACKUP_KINDS),
   /** Local hour (server time zone) from which the nightly backup runs. */
   hour: z.number().int(),
-  /** Number of backups kept at the target. */
-  keep: z.number().int(),
   webdav: z.object({ url: z.string(), username: z.string(), hasPassword: z.boolean() }).nullable(),
   s3: z
     .object({
@@ -49,7 +55,8 @@ export const backupConfigInputSchema = z.object({
   enabled: z.boolean(),
   kind: z.enum(BACKUP_KINDS),
   hour: z.number().int().min(0).max(23),
-  keep: z.number().int().min(1).max(365),
+  /** Ignored since 0.3.10 (7 daily, 4 weekly and 6 monthly backups are kept); still accepted. */
+  keep: z.number().int().min(1).max(365).optional(),
   passphrase: z.string().min(8).max(200).optional(),
   webdav: z
     .object({
@@ -87,5 +94,5 @@ export const restoreBackupRequestSchema = z.object({
 
 /** Today page: a failed or long overdue automatic backup. */
 export const backupWarningSchema = z
-  .object({ state: z.enum(['failed', 'stale']), at: isoDateTimeSchema })
+  .object({ state: z.enum(['failed', 'stale', 'paused']), at: isoDateTimeSchema })
   .nullable();
