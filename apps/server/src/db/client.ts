@@ -61,7 +61,15 @@ export function runMigrations(
   const pending = readMigrationFiles({ migrationsFolder: migrationsDir }).filter(
     (m) => applied === undefined || applied < m.folderMillis,
   ).length;
-  if (pending === 0) return { applied: 0, backup: null };
+  if (pending === 0) {
+    // A previous update was refused for broken references. Its migrations are committed,
+    // so the database counts as up to date; only the marker keeps it refused until fixed.
+    if (sqlite.pragma('user_version', { simple: true }) === UPDATE_UNCHECKED) {
+      refuseBrokenReferences(sqlite, null, 'The last update');
+      sqlite.pragma(`user_version = ${UPDATE_CHECKED}`);
+    }
+    return { applied: 0, backup: null };
+  }
 
   // A new, empty database has nothing to lose.
   const backup =
@@ -70,25 +78,37 @@ export function runMigrations(
       : null;
 
   // The pragma is a no-op inside a transaction, so it is switched around the
-  // migrator's own transaction.
+  // migrator's own transaction. The migrator commits before the references can be
+  // checked, so a marker in the database (`user_version`) stays until they passed:
+  // a restart then does not accept what the first start refused.
+  sqlite.pragma(`user_version = ${UPDATE_UNCHECKED}`);
   sqlite.pragma('foreign_keys = OFF');
   try {
     migrate(db, { migrationsFolder: migrationsDir });
-    const broken = sqlite.pragma('foreign_key_check') as { table: string }[];
-    if (broken.length > 0) {
-      const tables = [...new Set(broken.map((row) => row.table))].sort().join(', ');
-      throw new MigrationError(
-        `The update left ${broken.length} rows that point to missing rows (${tables}). ` +
-          (backup
-            ? `The database from before the update is at ${backup}. `
-            : 'Restore your latest backup. ') +
-          'Please go back to the previous version, restore that copy and report this as a bug.',
-      );
-    }
+    refuseBrokenReferences(sqlite, backup, 'The update');
   } finally {
     sqlite.pragma('foreign_keys = ON');
   }
+  sqlite.pragma(`user_version = ${UPDATE_CHECKED}`);
   return { applied: pending, backup };
+}
+
+/** `PRAGMA user_version` while the references after an update have not been checked yet. */
+const UPDATE_UNCHECKED = 1;
+const UPDATE_CHECKED = 0;
+
+function refuseBrokenReferences(sqlite: Database.Database, backup: string | null, subject: string) {
+  const broken = sqlite.pragma('foreign_key_check') as { table: string }[];
+  if (broken.length === 0) return;
+  const tables = [...new Set(broken.map((row) => row.table))].sort().join(', ');
+  throw new MigrationError(
+    `${subject} left ${broken.length} rows that point to missing rows (${tables}). ` +
+      (backup
+        ? `The database from before the update is at ${backup}. `
+        : 'Restore your latest backup or the copy from before the update in the backups folder. ') +
+      'Please go back to the previous version, restore that copy and report this as a bug. ' +
+      'The app starts again once these rows are repaired or the copy is restored.',
+  );
 }
 
 /** `created_at` of the newest applied migration; undefined for a new database. */
