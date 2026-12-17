@@ -274,6 +274,11 @@ describe('people', () => {
       expect(names(await list(`?q=${encodeURIComponent(q)}`)), q).toEqual(['Jürgen Müller']);
     }
     expect(names(await list('?q=%25'))).toEqual([]);
+    // What the list shows can be typed back: words in any order, commas ignored.
+    for (const q of ['jürgen müller', 'Müller Jürgen', 'Müller, Jürgen', ' mueller   jurgen ,']) {
+      expect(names(await list(`?q=${encodeURIComponent(q)}`)), q).toEqual(['Jürgen Müller']);
+    }
+    expect(names(await list(`?q=${encodeURIComponent('Jürgen Weidemann')}`))).toEqual([]);
     const tagId = (await getPerson(mueller.id)).tags[0]!.id;
     expect(names(await list(`?tagId=${tagId}`))).toEqual(['Jürgen Müller']);
     expect(names(await list('?favorite=true'))).toEqual(['Jürgen Müller']);
