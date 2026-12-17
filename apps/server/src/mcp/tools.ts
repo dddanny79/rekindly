@@ -5,11 +5,17 @@
  */
 import { z } from 'zod';
 import { personDateLabel } from '@app/shared';
-import { aiSpaces, allowedPerson, day, NotAllowedError, personBriefing } from '../ai/context';
-import { eq } from 'drizzle-orm';
+import {
+  aiSearchScope,
+  aiSpaces,
+  allowedPerson,
+  day,
+  NotAllowedError,
+  personBriefing,
+  visibleReminders,
+} from '../ai/context';
 import type { Db } from '../db/client';
-import { entries } from '../db/schema';
-import { createEntry } from '../entries/service';
+import { createEntry, lastContactOf } from '../entries/service';
 import { DomainError } from '../lib/errors';
 import { addReminder } from '../reminders/service';
 import { search } from '../search/service';
@@ -67,21 +73,13 @@ export const TOOLS: Tool[] = [
     write: false,
     run: (ctx, args: z.infer<typeof searchInput>) => {
       const allowed = aiSpaces(ctx.db);
-      // A note belongs to the space it is filed in: snippets of notes of other spaces
-      // are dropped, and a person found only through such a note is not listed.
-      const entrySpace = (id: string) =>
-        ctx.db.select({ spaceId: entries.spaceId }).from(entries).where(eq(entries.id, id)).get()
-          ?.spaceId;
-      const results = search(ctx.db, { q: args.query, type: 'person', limit: 100 })
-        .results.flatMap((r) => {
-          if (r.type !== 'person' || !allowed.has(r.spaceId)) return [];
-          const matches = r.matches.filter((m) => {
-            if (!m.entry) return true;
-            const space = entrySpace(m.entry.id);
-            return !!space && allowed.has(space);
-          });
-          return r.matches.length > 0 && matches.length === 0 ? [] : [{ ...r, matches }];
-        })
+      // Words of notes that are not visible to an AI neither find a person nor show up.
+      const results = search(
+        ctx.db,
+        { q: args.query, type: 'person', limit: 100 },
+        aiSearchScope(ctx.db, allowed),
+      )
+        .results.flatMap((r) => (r.type === 'person' && allowed.has(r.spaceId) ? [r] : []))
         .slice(0, args.limit ?? 10);
       if (!results.length) return `No people found for “${args.query}”.`;
       return results
@@ -116,16 +114,25 @@ export const TOOLS: Tool[] = [
       const allowed = aiSpaces(ctx.db);
       const today = getToday(ctx.db, {});
       const ok = (ref: { spaceId: string } | null | undefined) => !!ref && allowed.has(ref.spaceId);
-      const reminders = today.reminders.filter((r) => ok(r.person));
+      const reminders = visibleReminders(
+        ctx.db,
+        today.reminders.filter((r) => ok(r.person)),
+        allowed,
+      );
       const birthdays = today.birthdays.filter((b) => ok(b.person));
       const dates = today.dates.filter((d) => ok(d.person));
       const overdue = today.overdueContacts.filter((o) => ok(o.person));
+      // The date of a contact is only given if the note behind it is visible.
+      const lastVisible = (personId: string) => {
+        const last = lastContactOf(ctx.db, personId, [...allowed.keys()]);
+        return last ? day(last.occurredAt) : null;
+      };
       return [
         `Date: ${today.date}`,
         `## Due follow-ups\n${reminders.map((r) => `- ${r.dueOn}: ${r.title} — ${r.person!.displayName} (id ${r.person!.id})`).join('\n') || '- none'}`,
         `## Birthdays\n${birthdays.map((b) => `- ${b.on} (in ${b.inDays} days): ${b.person.displayName}${b.turns ? `, turns ${b.turns}` : ''}`).join('\n') || '- none'}`,
         `## Other recurring days\n${dates.map((d) => `- ${d.on} (in ${d.inDays} days): ${personDateLabel(d, 'en')} — ${d.person.displayName}${d.years ? (d.kind === 'memorial' ? `, ${d.years} years ago` : `, ${d.years} years`) : ''}`).join('\n') || '- none'}`,
-        `## Overdue to contact\n${overdue.map((o) => `- ${o.person.displayName} (every ${o.contactEveryDays} days, last ${o.lastContactAt ? day(o.lastContactAt) : 'never'})`).join('\n') || '- none'}`,
+        `## Overdue to contact\n${overdue.map((o) => `- ${o.person.displayName} (every ${o.contactEveryDays} days, last ${lastVisible(o.person.id) ?? 'never'})`).join('\n') || '- none'}`,
       ].join('\n\n');
     },
   },

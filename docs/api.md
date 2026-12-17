@@ -43,8 +43,8 @@ with an API token. Tools:
 **Only spaces with “AI allowed”** (Settings → Spaces, off by default) are visible
 through MCP: what a tool returns goes to the assistant's AI provider. People in other
 spaces do not exist for MCP, also not in search results. The same goes for notes: a
-note filed in a space without AI permission is not returned, even in the briefing of a
-person of a released space.
+note is returned only if its space and the spaces of all its people are released; see
+[AI](ai.md).
 
 ### Claude Code
 

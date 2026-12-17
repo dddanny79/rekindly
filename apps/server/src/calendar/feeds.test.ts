@@ -257,4 +257,31 @@ describe('calendar feeds', () => {
     const both = (await feed({ birthdays: 'all' })).lines.join('\n');
     expect(both).toContain('(über Paul Privat)');
   });
+
+  it('a follow-up made from a note of another space stays out of a limited feed (0.3.9)', async () => {
+    const paul = await post<Person>('/people', {
+      spaceId: t.privateSpace,
+      firstName: 'Paul',
+      lastName: 'Privat',
+    });
+    const lea = await post<Person>('/people', {
+      spaceId: t.businessSpace,
+      firstName: 'Lea',
+      lastName: 'Geschaeft',
+    });
+    // Filed in Private (Paul first); it also names Lea of Business.
+    await post('/entries', {
+      kind: 'call',
+      bodyMd: 'NOTIZTEXT mit Lea',
+      personIds: [paul.id, lea.id],
+      reminder: { dueOn: inDays(2) },
+    });
+    expect((await feed({ spaceIds: [t.businessSpace] })).lines.join('\n')).not.toContain(
+      'NOTIZTEXT',
+    );
+    expect((await feed({ spaceIds: [t.privateSpace] })).lines.join('\n')).not.toContain(
+      'NOTIZTEXT',
+    );
+    expect((await feed({})).lines.join('\n')).toContain('NOTIZTEXT');
+  });
 });

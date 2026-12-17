@@ -213,10 +213,61 @@ export function deleteEntry(db: Db, id: string) {
   current.people.forEach((p) => touchPerson(db, p.id));
 }
 
+// What an AI may see -------------------------------------------------------------------
+
+/**
+ * A note may reach an AI (MCP, provider) only if its own space and the spaces of all the
+ * people linked to it — trashed ones too — are allowed. In doubt it stays private.
+ */
+export function entryVisibleToSpaces(spaceIds: string[]) {
+  const ids = JSON.stringify(spaceIds);
+  return sql`(${entries.spaceId} in (select value from json_each(${ids}))
+    and not exists (
+      select 1 from entry_people ep join people p on p.id = ep.person_id
+      where ep.entry_id = ${entries.id} and p.space_id not in (select value from json_each(${ids}))))`;
+}
+
+/** Of these entries (also trashed ones), the ids an AI may see. */
+export function visibleEntryIds(db: Db, entryIds: string[], spaceIds: string[]): Set<string> {
+  if (!entryIds.length) return new Set();
+  const rows = db
+    .select({ id: entries.id })
+    .from(entries)
+    .where(and(inArray(entries.id, entryIds), entryVisibleToSpaces(spaceIds)))
+    .all();
+  return new Set(rows.map((r) => r.id));
+}
+
+/** The newest notes of a person that an AI may see (the filter is part of the query). */
+export function listEntriesForAi(
+  db: Db,
+  personId: string,
+  spaceIds: string[],
+  limit: number,
+): Entry[] {
+  const rows = db
+    .select({ entry: entries })
+    .from(entries)
+    .innerJoin(entryPeople, eq(entryPeople.entryId, entries.id))
+    .where(
+      and(
+        eq(entryPeople.personId, personId),
+        notDeleted(entries),
+        eq(entries.source, 'user'),
+        entryVisibleToSpaces(spaceIds),
+      ),
+    )
+    .orderBy(desc(entries.occurredAt), desc(entries.createdAt))
+    .limit(limit)
+    .all()
+    .map((r) => r.entry);
+  return hydrate(db, rows);
+}
+
 export function lastContactOf(
   db: Db,
   personId: string,
-  /** Only entries filed in these spaces (for what may go to an AI). */
+  /** Only notes an AI may see with these spaces allowed (see `entryVisibleToSpaces`). */
   spaceIds?: string[],
 ): LastContact | null {
   const row = db
@@ -228,7 +279,7 @@ export function lastContactOf(
         eq(entryPeople.personId, personId),
         notDeleted(entries),
         inArray(entries.kind, [...CONTACT_KINDS]),
-        spaceIds ? inArray(entries.spaceId, spaceIds) : undefined,
+        spaceIds ? entryVisibleToSpaces(spaceIds) : undefined,
       ),
     )
     .orderBy(desc(entries.occurredAt))

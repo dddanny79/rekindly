@@ -24,13 +24,15 @@ breaking changes (always with a migration path for your data).
 - **An update that left broken references stays refused.** Before, only the first start
   stopped with the message; a restart then ran on the broken data.
 
-- **The AI sees only notes of released spaces.** A note filed in a space without “AI
-  allowed” is no longer sent to the AI provider or returned through MCP when it also
-  mentions a person of a released space (briefing, last contact, search snippets,
-  summary, answers, fact suggestions).
+- **The AI sees only notes of released spaces.** A note reaches the AI provider or MCP
+  only if its own space and the spaces of all the people linked to it are “AI allowed”.
+  Nothing of any other note is sent (briefing, last contact, search hits and excerpts,
+  summary, answers, fact suggestions), its words do not decide which people are found,
+  and follow-ups made from it are left out, also from calendar feeds of other spaces.
 - **The saved AI key stays with its server.** Changing the provider or the server address
   now needs a new key; before, the old key was sent to the new address. The settings page
-  says so.
+  says so. Switching AI off keeps the key for when you switch it on again for the same
+  server.
 - **Calendar feeds of some spaces no longer name people of other spaces** in “via …”.
 
 ### Changed

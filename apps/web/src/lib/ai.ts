@@ -44,12 +44,21 @@ export function useAi() {
   };
 }
 
-/** “Suggest facts” for an entry: AI is on and one of its people may be seen. */
-export function useCanSuggestFacts(entry: Entry) {
-  const ai = useAi();
+/**
+ * “Suggest facts” for a note: it must be a user's note and — as on the server — its own
+ * space and the spaces of all its people must be released for AI.
+ */
+export function canSuggestFacts(entry: Entry, allowed: (spaceId: string) => boolean) {
   return (
     entry.source === 'user' &&
     entry.kind !== 'event' &&
-    entry.people.some((p) => ai.allowed(p.spaceId))
+    allowed(entry.spaceId) &&
+    entry.people.length > 0 &&
+    entry.people.every((p) => allowed(p.spaceId))
   );
+}
+
+export function useCanSuggestFacts(entry: Entry) {
+  const ai = useAi();
+  return canSuggestFacts(entry, ai.allowed);
 }

@@ -48,4 +48,16 @@ describe('AI settings: the stored key', () => {
     await userEvent.type(key, 'sk-new');
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
   });
+
+  it('with AI off, a saved key is only kept for the same provider and server', async () => {
+    mockApi(SIGNED_IN, {
+      'GET /api/v1/ai': () =>
+        Response.json({ ...saved, provider: 'off', baseUrl: null, model: null, target: null }),
+      'GET /api/v1/spaces': () => Response.json({ spaces: [] }),
+    });
+    render(<App history={createMemoryHistory({ initialEntries: ['/settings/ai'] })} />);
+    await userEvent.click(await screen.findByRole('radio', { name: 'OpenAI-compatible' }));
+    expect(screen.getByText(/same provider and server as before/)).toBeInTheDocument();
+    expect(screen.queryByText(/Enter the key for this one/)).not.toBeInTheDocument();
+  });
 });

@@ -700,6 +700,8 @@ export const en = {
     apiKeyOptional: 'API key (not needed for LM Studio and Ollama)',
     keyNotKept:
       'The saved key is only used for the provider and server it was entered for. Enter the key for this one.',
+    keyKeptIfSame:
+      'A key is saved. It is used again only if you choose the same provider and server as before; otherwise enter the key again.',
     testOk: 'Connection works. Answer: {{reply}}',
     statusLocal: 'Local model at {{target}}: data stays in your network.',
     statusCloud: 'Cloud: data of released spaces goes to {{target}}.',

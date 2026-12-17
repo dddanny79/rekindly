@@ -706,6 +706,8 @@ export const de: Translations = {
     apiKeyOptional: 'API-Key (für LM Studio und Ollama nicht nötig)',
     keyNotKept:
       'Der gespeicherte Schlüssel gilt nur für den Anbieter und Server, für den er eingegeben wurde. Gib den Schlüssel für diesen neu ein.',
+    keyKeptIfSame:
+      'Ein Schlüssel ist gespeichert. Er wird nur wieder verwendet, wenn du denselben Anbieter und Server wählst wie zuvor; sonst gib ihn neu ein.',
     testOk: 'Verbindung funktioniert. Antwort: {{reply}}',
     statusLocal: 'Lokales Modell unter {{target}}: Die Daten bleiben in deinem Netz.',
     statusCloud: 'Cloud: Daten freigegebener Bereiche gehen an {{target}}.',

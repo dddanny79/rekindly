@@ -48,9 +48,14 @@ function AiForm({ settings }: { settings: AiSettings }) {
   };
   const keyDropped =
     settings.hasApiKey &&
+    settings.provider !== 'off' &&
     provider !== 'off' &&
     !apiKey &&
     target(provider, baseUrl) !== target(settings.provider, settings.baseUrl);
+
+  // While AI is off the key is kept, but only for the provider and server it was for.
+  const keyMaybeKept =
+    settings.hasApiKey && settings.provider === 'off' && provider !== 'off' && !apiKey;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -117,7 +122,9 @@ function AiForm({ settings }: { settings: AiSettings }) {
           </FormField>
           <FormField
             label={provider === 'openai' ? t('ai.apiKeyOptional') : t('ai.apiKey')}
-            hint={keyDropped ? t('ai.keyNotKept') : undefined}
+            hint={
+              keyDropped ? t('ai.keyNotKept') : keyMaybeKept ? t('ai.keyKeptIfSame') : undefined
+            }
           >
             <Input
               type="password"

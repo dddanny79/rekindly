@@ -18,6 +18,7 @@ import { log } from '../lib/log';
 import { notDeleted, nowIso } from '../lib/sql';
 import { validate } from '../lib/validate';
 import { relatedToFor } from '../people/related';
+import { visibleEntryIds } from '../entries/service';
 import { listReminders } from '../reminders/service';
 import { getLiveSpace } from '../spaces/service';
 import { type AllDayEvent, buildCalendar } from './ics';
@@ -66,9 +67,20 @@ export function feedCalendar(db: Db, feed: Row, origin: string): string {
   const viaText = (via: { person: { displayName: string; spaceId: string } } | undefined) =>
     via && inSpaces(via.person.spaceId) ? ` (${t.via} ${via.person.displayName})` : '';
   const events: AllDayEvent[] = [];
+  const reminderList = listReminders(db, { status: 'open' });
 
-  for (const r of listReminders(db, { status: 'open' })) {
+  // A follow-up made from a note is also kept out of a feed that does not show every space
+  // of that note (the title is often the start of the note).
+  const noteVisible = feed.spaceIds
+    ? visibleEntryIds(
+        db,
+        reminderList.flatMap((r) => (r.entryId ? [r.entryId] : [])),
+        feed.spaceIds,
+      )
+    : null;
+  for (const r of reminderList) {
     if (!inSpaces(r.person?.spaceId)) continue;
+    if (r.entryId && noteVisible && !noteVisible.has(r.entryId)) continue;
     const overdue = r.dueOn < today;
     const who = r.person ? ` – ${r.person.displayName}` : '';
     events.push({

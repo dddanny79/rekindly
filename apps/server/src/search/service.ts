@@ -206,7 +206,28 @@ interface Row {
   fields: string;
 }
 
-export function search(db: Db, query: In<typeof searchQuerySchema>): SearchResponse {
+/** Restricts which timeline notes may take part in a search (what an AI may see). */
+export interface SearchScope {
+  /** Only documents of these spaces (in the query, so the limit counts what is left). */
+  spaceIds: string[];
+  /** Of these entry ids, the ones that may be used. */
+  visibleEntries: (entryIds: string[]) => Set<string>;
+}
+
+/** How many hits are examined when a scope drops some of them afterwards. */
+const SCOPED_SCAN_LIMIT = 1000;
+
+/** Every query word occurs in one of the fields. */
+const coversAll = (fields: StoredField[], tokens: string[]) => {
+  const found = new Set(fields.flatMap((field) => fieldTokens(field, tokens)));
+  return tokens.every((token) => found.has(token));
+};
+
+export function search(
+  db: Db,
+  query: In<typeof searchQuerySchema>,
+  scope?: SearchScope,
+): SearchResponse {
   const names = getNameFormat(db);
   const started = performance.now();
   flushSearchQueue(db);
@@ -243,6 +264,10 @@ export function search(db: Db, query: In<typeof searchQuerySchema>): SearchRespo
     );
     params.push(subtree, subtree);
   }
+  if (scope) {
+    conditions.push('d.space_id in (select value from json_each(?))');
+    params.push(JSON.stringify(scope.spaceIds));
+  }
   const limit = query.limit ?? 20;
   const rows = db.$client
     .prepare(
@@ -253,10 +278,23 @@ export function search(db: Db, query: In<typeof searchQuerySchema>): SearchRespo
        order by d.listed desc, bm25(search_index, ${WEIGHTS.join(', ')})
        limit ?`,
     )
-    .all(...params, limit + 1) as Row[];
-  const page = rows.slice(0, limit);
+    .all(...params, scope ? SCOPED_SCAN_LIMIT : limit + 1) as Row[];
+  let hits = rows.map((row) => ({ row, fields: JSON.parse(row.fields) as StoredField[] }));
+  if (scope) {
+    // Words of a note that may not be used must neither find nor rank a hit, nor show up
+    // as an excerpt: a hit stays only if the remaining fields still contain every word.
+    const visible = scope.visibleEntries([
+      ...new Set(hits.flatMap(({ fields }) => fields.flatMap((f) => (f.e ? [f.e[0]] : [])))),
+    ]);
+    hits = hits.flatMap(({ row, fields }) => {
+      const kept = fields.filter((f) => !f.e || visible.has(f.e[0]));
+      return coversAll(kept, tokens) ? [{ row, fields: kept }] : [];
+    });
+  }
+  const hasMore = hits.length > limit;
+  const page = hits.slice(0, limit);
 
-  const personIds = page.filter((r) => r.type === 'person').map((r) => r.id);
+  const personIds = page.filter(({ row }) => row.type === 'person').map(({ row }) => row.id);
   const people = livePeopleByIds(db, personIds);
   const subtitles = personSubtitles(db, [...people.values()]);
   const related = relatedToFor(
@@ -265,8 +303,8 @@ export function search(db: Db, query: In<typeof searchQuerySchema>): SearchRespo
   );
   const orgs = OrgIndex.load(db);
 
-  const results = page.flatMap((row): SearchResult[] => {
-    const matches = explainMatches(JSON.parse(row.fields) as StoredField[], tokens);
+  const results = page.flatMap(({ row, fields }): SearchResult[] => {
+    const matches = explainMatches(fields, tokens);
     if (row.type === 'person') {
       const person = people.get(row.id);
       if (!person) return [];
@@ -296,7 +334,7 @@ export function search(db: Db, query: In<typeof searchQuerySchema>): SearchRespo
     ];
   });
 
-  return { results, hasMore: rows.length > limit, tookMs: took() };
+  return { results, hasMore, tookMs: took() };
 }
 
 /** Number of indexed people or organizations. */

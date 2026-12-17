@@ -153,8 +153,46 @@ describe('AI', () => {
     await t.json(configure({ baseUrl: other.url, apiKey: 'sk-neu' }));
     expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: true });
     // Switching the provider drops it, too.
-    await t.json(t.request('/api/v1/ai', { method: 'PUT', json: { provider: 'off' } }));
+    await t.json(
+      t.request('/api/v1/ai', { method: 'PUT', json: { provider: 'anthropic', apiKey: 'sk-ant' } }),
+    );
+    await t.json(
+      t.request('/api/v1/ai', {
+        method: 'PUT',
+        json: { provider: 'openai', baseUrl: other.url, model: 'm' },
+      }),
+    );
     expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: false });
+  });
+
+  it('the key survives switching AI off and on, but only for the same target (0.3.9)', async () => {
+    const { t, provider, configure } = await setup();
+    await configure({ apiKey: 'sk-geheim' });
+    await t.json(t.request('/api/v1/ai', { method: 'PUT', json: { provider: 'off' } }));
+    expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({
+      provider: 'off',
+      hasApiKey: true,
+    });
+    // Back on with the same server: the key is still there.
+    await t.json(configure({}));
+    await t.json(t.request('/api/v1/ai/test', { method: 'POST' }));
+    expect(provider.requests.at(-1)!.headers.authorization).toBe('Bearer sk-geheim');
+    // Off, then on for another server: dropped.
+    await t.json(t.request('/api/v1/ai', { method: 'PUT', json: { provider: 'off' } }));
+    const other = await fakeProvider(() => 'OK');
+    await t.json(configure({ baseUrl: other.url }));
+    expect(await t.json<AiSettings>(t.request('/api/v1/ai'))).toMatchObject({ hasApiKey: false });
+  });
+
+  it('a new key wins over clearApiKey in the same request (0.3.9)', async () => {
+    const { t, configure } = await setup();
+    await t.json(configure({ apiKey: 'sk-alt' }));
+    expect(
+      await t.json<AiSettings>(configure({ apiKey: 'sk-neu', clearApiKey: true })),
+    ).toMatchObject({ hasApiKey: true });
+    expect(await t.json<AiSettings>(configure({ clearApiKey: true }))).toMatchObject({
+      hasApiKey: false,
+    });
   });
 
   it('connection test sends a fixed prompt only, with the key', async () => {
@@ -205,6 +243,39 @@ describe('AI', () => {
     expect(refused.status).toBe(403);
     expect(provider.requests).toHaveLength(before);
     expect(provider.requests.map((r) => r.body).join('\n')).not.toContain('GEHEIMNISXYZ');
+  });
+
+  it('hidden notes do not select the sources of an answer; facts need the whole note visible (0.3.9)', async () => {
+    const { t, post, jana, bea, provider, configure } = await setup((body) =>
+      body.includes('search words') ? 'Krebsdiagnose' : 'Keine Quelle [1]',
+    );
+    await configure({});
+    // Jana (released) is linked to a note of Bea's space only: nothing in it may count.
+    await post<Entry>('/entries', {
+      kind: 'note',
+      bodyMd: 'Krebsdiagnose erhalten',
+      personIds: [bea.id, jana.id],
+    });
+    const answer = await t.json<AiAskResponse>(
+      t.request('/api/v1/ai/ask', {
+        method: 'POST',
+        json: { question: 'Wer hat eine Krebsdiagnose?' },
+      }),
+    );
+    expect(answer.sources).toEqual([]);
+    expect(provider.requests.map((r) => r.body).join('\n')).not.toContain('Krebsdiagnose erhalten');
+
+    // A note filed in the released space that also names a hidden person: no facts either.
+    const mixed = await post<Entry>('/entries', {
+      kind: 'call',
+      bodyMd: 'Gespraech mit Jana und Bea',
+      personIds: [jana.id, bea.id],
+    });
+    const before = provider.requests.length;
+    expect(
+      (await t.request(`/api/v1/ai/entries/${mixed.id}/facts`, { method: 'POST' })).status,
+    ).toBe(403);
+    expect(provider.requests).toHaveLength(before);
   });
 
   it('suggests facts from a note, matched to its people and without known ones', async () => {
