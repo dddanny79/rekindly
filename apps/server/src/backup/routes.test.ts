@@ -165,6 +165,41 @@ describe('export and import', () => {
     expect(await target.json(target.request('/api/v1/import/status'))).toEqual({ empty: false });
   });
 
+  it('restores onto an instance that once had a contact import (undone and purged)', async () => {
+    const { t: source } = await filled();
+    const exported = await exportOf(source);
+
+    const target = await app();
+    const form = new FormData();
+    form.set(
+      'file',
+      new File(
+        [
+          ['BEGIN:VCARD', 'VERSION:3.0', 'N:Beispiel;Ida;;;', 'FN:Ida Beispiel', 'END:VCARD'].join(
+            '\r\n',
+          ),
+        ],
+        'ida.vcf',
+      ),
+    );
+    form.set('options', JSON.stringify({ spaceId: target.privateSpace }));
+    const imported = await target.json<{ id: string }>(
+      target.request('/api/v1/contact-imports', { method: 'POST', body: form }),
+      201,
+    );
+    await target.json(
+      target.request(`/api/v1/contact-imports/${imported.id}/undo`, { method: 'POST' }),
+    );
+    await target.request('/api/v1/trash', { method: 'DELETE' });
+    expect(await target.json(target.request('/api/v1/import/status'))).toEqual({ empty: true });
+
+    // The import history describes data that is gone; it must not block the restore.
+    const res = await target.json<{ imported: Record<string, number> }>(
+      target.request('/api/v1/import', { method: 'POST', json: exported }),
+    );
+    expect(res.imported).toMatchObject({ people: 4 });
+  });
+
   it('refuses to import into an instance that has data, and broken files', async () => {
     const { t } = await filled();
     const exported = await exportOf(t);

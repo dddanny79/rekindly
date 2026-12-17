@@ -11,6 +11,7 @@ import {
   affiliations,
   contactPoints,
   davExtras,
+  contactImports,
   entries,
   entryPeople,
   facts,
@@ -224,6 +225,9 @@ export async function importAll(db: Db, dataDir: string, input: unknown) {
       // Settings of this instance stay (e.g. the backup target needed to restore).
       for (const { key } of db.select({ key: settings.key }).from(settings).all())
         if (!instanceSetting(key)) db.delete(settings).where(eq(settings.key, key)).run();
+      // The import history points at the spaces replaced below and describes data that
+      // is gone (an empty instance); it would fail the reference check at the end.
+      db.delete(contactImports).run();
       for (const table of [fieldDefinitions, tags, relationshipTypes, spaces, themes]) {
         db.delete(table).run();
       }
